@@ -1,0 +1,181 @@
+{% extends "base.html" %}
+{% block title %}Trade History{% endblock %}
+{% block page_title %}Paper Trade &amp; Order History{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="form-grid">
+        <div class="form-group">
+            <label class="form-label" for="histSearch">Search</label>
+            <input id="histSearch" type="text" class="form-control" placeholder="Trade ref, symbol, strategy...">
+        </div>
+        <div class="form-group">
+            <label class="form-label" for="histSymbol">Symbol</label>
+            <select id="histSymbol" class="form-select">
+                <option value="">All Symbols</option>
+                {% for s in symbols %}
+                <option value="{{ s }}">{{ s }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="form-group">
+            <label class="form-label" for="histStrategy">Strategy</label>
+            <select id="histStrategy" class="form-select">
+                <option value="">All Strategies</option>
+                {% for st in strategies %}
+                <option value="{{ st }}">{{ st }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="form-group">
+            <label class="form-label" for="histPnl">PnL Filter</label>
+            <select id="histPnl" class="form-select">
+                <option value="">All Trades</option>
+                <option value="profit">Profitable Only</option>
+                <option value="loss">Losing Only</option>
+            </select>
+        </div>
+        <div class="form-group">
+            <label class="form-label" for="histSide">Order Side</label>
+            <select id="histSide" class="form-select">
+                <option value="">All Sides</option>
+                <option value="BUY">BUY Orders</option>
+                <option value="SELL">SELL Orders</option>
+            </select>
+        </div>
+        <div class="form-group">
+            <label class="form-label" for="histStart">From Date</label>
+            <input id="histStart" type="date" class="form-control">
+        </div>
+        <div class="form-group">
+            <label class="form-label" for="histEnd">To Date</label>
+            <input id="histEnd" type="date" class="form-control">
+        </div>
+    </div>
+
+    <div class="btn-group">
+        <button id="applyFilterBtn" type="button" class="btn btn-primary btn-sm">Apply Filters</button>
+        <button id="clearFilterBtn" type="button" class="btn btn-secondary btn-sm">Reset Filters</button>
+        <a href="{{ url_for('portfolio.api_export_trades') }}" class="btn btn-secondary btn-sm">Export Trades CSV</a>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">Completed Round-Trip Trades</h2>
+        <div class="btn-group">
+            <button id="prevPageBtn" type="button" class="btn btn-secondary btn-sm">Prev</button>
+            <span id="pageLabel" class="status-pill mono">Page 1 / 1</span>
+            <button id="nextPageBtn" type="button" class="btn btn-secondary btn-sm">Next</button>
+        </div>
+    </div>
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Ref</th><th>Symbol</th><th>Strategy</th><th>Source</th>
+                    <th>Entry</th><th>Exit</th><th>Qty</th><th>Charges</th>
+                    <th>Net PnL</th><th>Return</th><th>Reason</th>
+                </tr>
+            </thead>
+            <tbody id="histTradesBody"></tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><h2 class="card-title">Order Execution Log (BUY &amp; SELL)</h2></div>
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+                <tr><th>Time (UTC)</th><th>Symbol</th><th>Side</th><th>Qty</th><th>Price</th><th>Fee</th><th>Total</th><th>Source</th><th>Strategy</th></tr>
+            </thead>
+            <tbody id="histOrdersBody"></tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    let currentPage = 1;
+    let totalPages = 1;
+
+    async function loadTrades(page = 1) {
+        currentPage = page;
+        const params = new URLSearchParams({
+            page,
+            per_page: 15,
+            search: document.getElementById("histSearch").value.trim(),
+            symbol: document.getElementById("histSymbol").value,
+            strategy: document.getElementById("histStrategy").value,
+            pnl: document.getElementById("histPnl").value,
+            side: document.getElementById("histSide").value,
+            start_date: document.getElementById("histStart").value,
+            end_date: document.getElementById("histEnd").value,
+        });
+
+        const res = await AlgoTrade.apiFetch(`/api/trades?${params.toString()}`);
+        totalPages = res.pagination.pages;
+        document.getElementById("pageLabel").textContent = `Page ${res.pagination.page} / ${totalPages} (${res.pagination.total})`;
+
+        const tbody = document.getElementById("histTradesBody");
+        if (!res.trades.length) {
+            tbody.innerHTML = '<tr><td colspan="11" class="empty-state">No completed trades match the selected filters.</td></tr>';
+        } else {
+            tbody.innerHTML = res.trades.map((t) => `
+                <tr>
+                    <td class="mono">${t.trade_ref}</td>
+                    <td class="mono"><strong>${t.symbol}</strong></td>
+                    <td>${t.strategy_name}</td>
+                    <td><span class="badge badge-blue">${t.source}</span></td>
+                    <td class="mono">${AlgoTrade.formatNum(t.entry_price)}</td>
+                    <td class="mono">${AlgoTrade.formatNum(t.exit_price)}</td>
+                    <td class="mono">${t.quantity}</td>
+                    <td class="mono">${AlgoTrade.formatNum(t.transaction_charges)}</td>
+                    <td class="mono ${t.net_pnl >= 0 ? 'text-green' : 'text-red'}">${t.net_pnl >= 0 ? '+' : ''}${AlgoTrade.formatNum(t.net_pnl)}</td>
+                    <td class="mono ${t.return_pct >= 0 ? 'text-green' : 'text-red'}">${AlgoTrade.formatPct(t.return_pct)}</td>
+                    <td>${t.exit_reason}</td>
+                </tr>
+            `).join("");
+        }
+
+        const obody = document.getElementById("histOrdersBody");
+        if (!res.orders.length) {
+            obody.innerHTML = '<tr><td colspan="9" class="empty-state">No orders match the selected filters.</td></tr>';
+        } else {
+            obody.innerHTML = res.orders.map((o) => `
+                <tr>
+                    <td class="mono">${o.created_at.slice(0, 19).replace("T", " ")}</td>
+                    <td class="mono"><strong>${o.symbol}</strong></td>
+                    <td><span class="badge ${o.side === 'BUY' ? 'badge-green' : 'badge-red'}">${o.side}</span></td>
+                    <td class="mono">${o.quantity}</td>
+                    <td class="mono">${AlgoTrade.formatNum(o.executed_price)}</td>
+                    <td class="mono">${AlgoTrade.formatNum(o.fee)}</td>
+                    <td class="mono">${AlgoTrade.formatNum(o.total_amount)}</td>
+                    <td><span class="badge badge-blue">${o.source}</span></td>
+                    <td>${o.strategy_name || ''}</td>
+                </tr>
+            `).join("");
+        }
+    }
+
+    document.getElementById("applyFilterBtn").addEventListener("click", () => loadTrades(1));
+    document.getElementById("clearFilterBtn").addEventListener("click", () => {
+        ["histSearch", "histSymbol", "histStrategy", "histPnl", "histSide", "histStart", "histEnd"].forEach((id) => {
+            document.getElementById(id).value = "";
+        });
+        loadTrades(1);
+    });
+    document.getElementById("prevPageBtn").addEventListener("click", () => {
+        if (currentPage > 1) loadTrades(currentPage - 1);
+    });
+    document.getElementById("nextPageBtn").addEventListener("click", () => {
+        if (currentPage < totalPages) loadTrades(currentPage + 1);
+    });
+
+    loadTrades(1);
+});
+</script>
+{% endblock %}

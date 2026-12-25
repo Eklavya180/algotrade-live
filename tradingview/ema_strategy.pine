@@ -1,0 +1,53 @@
+//@version=6
+indicator("AlgoTrade EMA Crossover Webhook", shorttitle="AlgoTrade EMA", overlay=true)
+
+// ============================================================================
+// AlgoTrade — Official Pine Script v6 Integration
+// Consistent with Python EMACrossoverStrategy (Fast EMA = 9, Slow EMA = 21)
+// Fires JSON webhook alerts ONLY on confirmed candle closes.
+// ============================================================================
+
+fastPeriod = input.int(9, title="Fast EMA Period", minval=2, maxval=200)
+slowPeriod = input.int(21, title="Slow EMA Period", minval=3, maxval=400)
+strategyName = input.string("EMA_Crossover", title="Strategy Identifier")
+
+// Calculate EMAs (TradingView ta.ema uses SMA initialization over first N bars)
+fastEma = ta.ema(close, fastPeriod)
+slowEma = ta.ema(close, slowPeriod)
+
+// Plot indicators
+plot(fastEma, title="Fast EMA", color=color.new(#06B6D4, 0), linewidth=2)
+plot(slowEma, title="Slow EMA", color=color.new(#3B82F6, 0), linewidth=2)
+
+// Crossover detection
+rawBuySignal  = ta.crossover(fastEma, slowEma)
+rawSellSignal = ta.crossunder(fastEma, slowEma)
+
+// State guard to avoid consecutive duplicate signals on the same side
+var bool inPosition = false
+confirmedBuy  = barstate.isconfirmed and rawBuySignal and not inPosition
+confirmedSell = barstate.isconfirmed and rawSellSignal and inPosition
+
+if confirmedBuy
+    inPosition := true
+else if confirmedSell
+    inPosition := false
+
+// Visual BUY / SELL markers on chart
+plotshape(confirmedBuy, title="BUY Signal", style=shape.triangleup, location=location.belowbar,
+          color=color.new(#10B981, 0), size=size.small, text="BUY", textcolor=color.white)
+plotshape(confirmedSell, title="SELL Signal", style=shape.triangledown, location=location.abovebar,
+          color=color.new(#EF4444, 0), size=size.small, text="SELL", textcolor=color.white)
+
+// Build dynamic JSON payload matching AlgoTrade /api/webhook/tradingview schema
+f_buildPayload(string actionStr) =>
+    string symStr = syminfo.prefix + ":" + syminfo.ticker
+    string isoTime = str.format_time(time_close, "yyyy-MM-dd'T'HH:mm:ss'Z'", "UTC")
+    string eventId = syminfo.ticker + "-EMA-" + actionStr + "-" + str.tostring(time_close)
+    '{"event_id":"' + eventId + '","symbol":"' + symStr + '","action":"' + actionStr + '","price":' + str.tostring(close, format.mintick) + ',"strategy":"' + strategyName + '","timestamp":"' + isoTime + '","interval":"' + timeframe.period + '"}'
+
+if confirmedBuy
+    alert(f_buildPayload("BUY"), alert.freq_once_per_bar_close)
+
+if confirmedSell
+    alert(f_buildPayload("SELL"), alert.freq_once_per_bar_close)

@@ -1,0 +1,168 @@
+{% extends "base.html" %}
+{% block title %}TradingView Integration{% endblock %}
+{% block page_title %}TradingView Webhook &amp; Isolated Portfolio{% endblock %}
+
+{% block content %}
+<div class="alert-banner info">
+    <strong>Isolated Execution:</strong> TradingView webhook alerts execute inside their own dedicated virtual portfolio (<code>TRADINGVIEW_WEBHOOK</code>) so they never alter independent Python strategy portfolios in live comparison sessions. When Groww is authenticated, live Groww LTP is used for execution; otherwise the alert price is used.
+</div>
+
+<div class="grid-kpi">
+    <div class="kpi-card">
+        <div class="kpi-label"><span>TradingView Portfolio Equity</span><span class="badge badge-cyan">ISOLATED</span></div>
+        <div id="tvEqVal" class="kpi-value">₹{{ "{:,.2f}".format(tv_summary.portfolio.total_equity) }}</div>
+        <div id="tvCashVal" class="kpi-sub">Cash: ₹{{ "{:,.2f}".format(tv_summary.portfolio.available_cash) }}</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label"><span>Webhook Secret</span></div>
+        <div class="kpi-value" style="font-size:15px;">{{ 'Configured (.env)' if secret_configured else 'Open Local Mode' }}</div>
+        <div class="kpi-sub">Set WEBHOOK_SECRET before tunneling</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label"><span>Total Alerts Logged</span></div>
+        <div id="tvTotalAlerts" class="kpi-value">{{ alerts|length }}</div>
+        <div class="kpi-sub">Duplicate &amp; stale checks active</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label"><span>Latest Alert</span></div>
+        <div id="tvLatestTs" class="kpi-value" style="font-size:14px;">{{ alerts[0].received_at[:19].replace('T', ' ') if alerts else 'None yet' }}</div>
+        <div class="kpi-sub">UTC Receipt Time</div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <div><h2 class="card-title">Webhook Endpoint</h2><p class="card-subtitle">Requires TradingView Essential+ plan &amp; public HTTPS tunnel (e.g., ngrok)</p></div>
+        <button id="copyUrlBtn" type="button" class="btn btn-secondary btn-sm">Copy URL</button>
+    </div>
+    <code id="webhookUrlText" class="mono" style="display:block;background:var(--bg-main);padding:9px 12px;border-radius:6px;border:1px solid var(--border-color);"></code>
+</div>
+
+<div class="grid-2">
+    <div class="card">
+        <div class="card-header"><h2 class="card-title">Local Webhook Simulator</h2></div>
+        <div class="form-grid">
+            <div class="form-group"><label class="form-label" for="simSymbol">Symbol</label><input id="simSymbol" class="form-control mono" value="NSE:RELIANCE"></div>
+            <div class="form-group"><label class="form-label" for="simAction">Action</label><select id="simAction" class="form-select"><option value="BUY">BUY</option><option value="SELL">SELL</option></select></div>
+            <div class="form-group"><label class="form-label" for="simPrice">Price</label><input id="simPrice" type="number" step="0.01" class="form-control mono" value="1450.50"></div>
+            <div class="form-group"><label class="form-label" for="simQty">Quantity</label><input id="simQty" type="number" step="any" class="form-control mono" value="10"></div>
+            <div class="form-group"><label class="form-label" for="simStrategy">Strategy</label><input id="simStrategy" class="form-control" value="TradingView_EMA"></div>
+            <div class="form-group"><label class="form-label" for="simEventId">Event ID</label><input id="simEventId" class="form-control mono" placeholder="Auto-generated"></div>
+        </div>
+        <div class="btn-group" style="margin-bottom:12px;">
+            <button id="sendSimBtn" type="button" class="btn btn-primary btn-sm">Send Simulated Alert</button>
+            <button id="resendDupBtn" type="button" class="btn btn-secondary btn-sm">Test Duplicate Alert</button>
+            <button id="sendBadBtn" type="button" class="btn btn-danger btn-sm">Test Invalid Price</button>
+        </div>
+        <pre id="simInspector" class="code-block">{ "status": "Ready to simulate TradingView alerts." }</pre>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <div><h2 class="card-title">Pine Script v6 (EMA Crossover)</h2><p class="card-subtitle"><code>tradingview/ema_strategy.pine</code></p></div>
+            <button id="copyPineBtn" type="button" class="btn btn-secondary btn-sm">Copy Pine Script</button>
+        </div>
+        <pre id="pineScriptBox" class="code-block">{{ pine_script }}</pre>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><h2 class="card-title">Received Alerts History</h2><button id="refreshAlertsBtn" type="button" class="btn btn-secondary btn-sm">Refresh</button></div>
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead><tr><th>Received (UTC)</th><th>Event ID</th><th>Symbol</th><th>Action</th><th>Exec Price</th><th>Price Source</th><th>Origin</th><th>Status</th><th>Details</th></tr></thead>
+            <tbody id="alertsTableBody">
+                {% for a in alerts %}
+                <tr>
+                    <td class="mono">{{ a.received_at[:19].replace('T', ' ') }}</td>
+                    <td class="mono">{{ a.event_id }}</td>
+                    <td class="mono"><strong>{{ a.symbol }}</strong></td>
+                    <td><span class="badge {% if a.action == 'BUY' %}badge-green{% else %}badge-red{% endif %}">{{ a.action }}</span></td>
+                    <td class="mono">₹{{ "{:,.2f}".format(a.price) }}</td>
+                    <td>{{ a.exec_price_source }}</td>
+                    <td><span class="badge {% if a.is_simulated %}badge-amber{% else %}badge-cyan{% endif %}">{{ 'SIMULATED' if a.is_simulated else 'TRADINGVIEW' }}</span></td>
+                    <td><span class="badge {% if a.status == 'PROCESSED' %}badge-green{% else %}badge-red{% endif %}">{{ a.status }}</span></td>
+                    <td>{{ a.status_message }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="9" class="empty-state">No webhook alerts received yet.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    const endpointUrl = `${window.location.origin}/api/webhook/tradingview`;
+    document.getElementById("webhookUrlText").textContent = endpointUrl;
+    let lastPayload = null;
+
+    document.getElementById("copyUrlBtn").addEventListener("click", () => { navigator.clipboard.writeText(endpointUrl); AlgoTrade.showToast("Copied URL.", "success"); });
+    document.getElementById("copyPineBtn").addEventListener("click", () => { navigator.clipboard.writeText(document.getElementById("pineScriptBox").textContent); AlgoTrade.showToast("Copied Pine Script.", "success"); });
+
+    async function postWebhook(payload) {
+        lastPayload = payload;
+        const resp = await fetch("/api/webhook/tradingview", {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+        });
+        const body = await resp.json();
+        document.getElementById("simInspector").textContent = JSON.stringify({ request: payload, http_status: resp.status, response: body }, null, 2);
+        AlgoTrade.showToast(body.message || `HTTP ${resp.status}`, resp.ok ? "success" : "warning");
+        await refreshAlerts();
+    }
+
+    async function refreshAlerts() {
+        const res = await AlgoTrade.apiFetch("/api/alerts");
+        document.getElementById("tvTotalAlerts").textContent = res.total_received;
+        if (res.tv_portfolio) {
+            document.getElementById("tvEqVal").textContent = AlgoTrade.formatCurrency(res.tv_portfolio.total_equity);
+            document.getElementById("tvCashVal").textContent = `Cash: ${AlgoTrade.formatCurrency(res.tv_portfolio.available_cash)}`;
+        }
+        if (res.latest_alert) document.getElementById("tvLatestTs").textContent = res.latest_alert.received_at.slice(0, 19).replace("T", " ");
+        const tbody = document.getElementById("alertsTableBody");
+        if (!res.alerts.length) return;
+        tbody.innerHTML = res.alerts.map((a) => `
+            <tr>
+                <td class="mono">${a.received_at.slice(0, 19).replace("T", " ")}</td>
+                <td class="mono">${a.event_id}</td>
+                <td class="mono"><strong>${a.symbol}</strong></td>
+                <td><span class="badge ${a.action === "BUY" ? "badge-green" : "badge-red"}">${a.action}</span></td>
+                <td class="mono">₹${AlgoTrade.formatNum(a.price)}</td>
+                <td>${a.exec_price_source}</td>
+                <td><span class="badge ${a.is_simulated ? "badge-amber" : "badge-cyan"}">${a.is_simulated ? "SIMULATED" : "TRADINGVIEW"}</span></td>
+                <td><span class="badge ${a.status === "PROCESSED" ? "badge-green" : "badge-red"}">${a.status}</span></td>
+                <td>${a.status_message || ""}</td>
+            </tr>
+        `).join("");
+    }
+
+    document.getElementById("sendSimBtn").addEventListener("click", () => {
+        const eid = document.getElementById("simEventId").value.trim() || `SIM-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+        const p = {
+            event_id: eid,
+            symbol: document.getElementById("simSymbol").value.trim(),
+            action: document.getElementById("simAction").value,
+            price: Number(document.getElementById("simPrice").value),
+            strategy: document.getElementById("simStrategy").value.trim(),
+            timestamp: new Date().toISOString(),
+            interval: "5",
+            is_simulated: true,
+        };
+        const q = document.getElementById("simQty").value.trim();
+        if (q) p.quantity = Number(q);
+        postWebhook(p);
+    });
+    document.getElementById("resendDupBtn").addEventListener("click", () => {
+        if (!lastPayload) return AlgoTrade.showToast("Send a simulated alert first.", "warning");
+        postWebhook(lastPayload);
+    });
+    document.getElementById("sendBadBtn").addEventListener("click", () => {
+        postWebhook({ event_id: `BAD-${Date.now()}`, symbol: "NSE:RELIANCE", action: "BUY", price: -10, timestamp: new Date().toISOString(), is_simulated: true });
+    });
+    document.getElementById("refreshAlertsBtn").addEventListener("click", refreshAlerts);
+});
+</script>
+{% endblock %}

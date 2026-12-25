@@ -1,0 +1,295 @@
+{% extends "base.html" %}
+{% block title %}Market Watch{% endblock %}
+{% block page_title %}NSE / BSE Market Watch &amp; Historical Explorer{% endblock %}
+
+{% block content %}
+<div class="grid-sidebar-layout">
+    <!-- Left Watchlist & Instrument Search -->
+    <div>
+        <div class="card">
+            <div class="card-header">
+                <h2 class="card-title">Personal NSE/BSE Watchlist</h2>
+                <button id="syncGrowwInstBtn" type="button" class="btn btn-secondary btn-sm">Sync Groww Master</button>
+            </div>
+            <div class="form-group">
+                <input id="wlSearchInput" type="text" class="form-control" placeholder="Search RELIANCE, TCS, INFY...">
+            </div>
+            <div style="display:flex;gap:6px;margin-bottom:12px;">
+                <select id="wlInstrumentSelect" class="form-select">
+                    {% for inst in instruments %}
+                    <option value="{{ inst.symbol }}|{{ inst.exchange }}">{{ inst.exchange }}:{{ inst.symbol }} — {{ inst.company_name }}</option>
+                    {% endfor %}
+                </select>
+                <button id="addWatchlistBtn" type="button" class="btn btn-primary btn-sm">+ Add</button>
+            </div>
+
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead><tr><th>Symbol</th><th>Exch</th><th>Actions</th></tr></thead>
+                    <tbody id="watchlistBody">
+                        {% for w in watchlist %}
+                        <tr>
+                            <td class="mono"><strong>{{ w.symbol }}</strong><br><span class="text-muted" style="font-size:11px;">{{ w.company_name }}</span></td>
+                            <td><span class="badge badge-blue">{{ w.exchange }}</span></td>
+                            <td>
+                                <div class="btn-group">
+                                    <button type="button" class="btn btn-secondary btn-sm wl-load-btn" data-symbol="{{ w.symbol }}" data-exchange="{{ w.exchange }}">View</button>
+                                    <button type="button" class="btn btn-danger btn-sm wl-del-btn" data-symbol="{{ w.symbol }}" data-exchange="{{ w.exchange }}">&times;</button>
+                                </div>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Right Historical & Quote Explorer -->
+    <div>
+        <div class="card">
+            <div class="form-grid">
+                <div class="form-group">
+                    <label class="form-label" for="mktCustomSymbol">Symbol</label>
+                    <input id="mktCustomSymbol" class="form-control mono" type="text" value="DEMO-RELIANCE">
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="mktExchange">Exchange</label>
+                    <select id="mktExchange" class="form-select">
+                        <option value="NSE" selected>NSE</option>
+                        <option value="BSE">BSE</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="mktInterval">Interval</label>
+                    <select id="mktInterval" class="form-select">
+                        <option value="1m">1 Minute</option>
+                        <option value="3m">3 Minutes</option>
+                        <option value="5m">5 Minutes</option>
+                        <option value="15m">15 Minutes</option>
+                        <option value="30m">30 Minutes</option>
+                        <option value="1h">1 Hour</option>
+                        <option value="1d" selected>1 Day</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="mktStart">Start Date</label>
+                    <input id="mktStart" class="form-control" type="date" value="{{ default_start }}">
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="mktEnd">End Date</label>
+                    <input id="mktEnd" class="form-control" type="date" value="{{ default_end }}">
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="mktIndicator">Overlay Indicator</label>
+                    <select id="mktIndicator" class="form-select">
+                        <option value="">None</option>
+                        {% for s in strategies %}
+                        <option value="{{ s.name }}">{{ s.display_name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+
+            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+                <div class="btn-group">
+                    <button id="loadMarketBtn" type="button" class="btn btn-primary btn-sm">Load Candles</button>
+                    <button id="fetchGrowwQuoteBtn" type="button" class="btn btn-secondary btn-sm">Fetch Groww Live Quote</button>
+                    <button id="loadDemoBtn" type="button" class="btn btn-secondary btn-sm">Load Offline Demo</button>
+                    <button id="downloadCsvBtn" type="button" class="btn btn-secondary btn-sm">Download CSV</button>
+                </div>
+                <form id="csvUploadForm" style="display:flex;gap:6px;align-items:center;">
+                    <input id="csvFileInput" type="file" accept=".csv" class="form-control" style="width:200px;padding:4px 7px;">
+                    <button type="submit" class="btn btn-secondary btn-sm">Upload CSV</button>
+                </form>
+            </div>
+        </div>
+
+        <div id="marketSourceBanner" class="alert-banner info" style="display:none;"></div>
+
+        <div class="grid-kpi">
+            <div class="kpi-card">
+                <div class="kpi-label"><span>Latest Close / LTP</span><span id="mktSourceTag" class="badge badge-blue">--</span></div>
+                <div id="kpiClose" class="kpi-value">--</div>
+                <div id="kpiLatestTs" class="kpi-sub">--</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label"><span>Period Change</span></div>
+                <div id="kpiChange" class="kpi-value">--</div>
+                <div id="kpiCandles" class="kpi-sub">--</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label"><span>High / Low Range</span></div>
+                <div id="kpiHighLow" class="kpi-value" style="font-size:15px;">--</div>
+                <div id="kpiVol" class="kpi-sub">Volume: --</div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div id="marketCandleChart" class="chart-box-tall"></div>
+            <div id="marketOscillatorChart" class="chart-box" style="display:none;margin-top:12px;"></div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    const customInput = document.getElementById("mktCustomSymbol");
+    const exchSelect = document.getElementById("mktExchange");
+    let activeCsvId = null;
+
+    async function fetchAndRender(forceSymbol = null) {
+        const symbol = (forceSymbol || customInput.value).trim().toUpperCase();
+        const exchange = exchSelect.value;
+        const params = new URLSearchParams({
+            symbol, exchange,
+            start_date: document.getElementById("mktStart").value,
+            end_date: document.getElementById("mktEnd").value,
+            interval: document.getElementById("mktInterval").value,
+        });
+        const ind = document.getElementById("mktIndicator").value;
+        if (ind) params.set("indicator", ind);
+        if (activeCsvId && !forceSymbol) params.set("csv_id", activeCsvId);
+
+        try {
+            const res = await AlgoTrade.apiFetch(`/api/market-data?${params.toString()}`);
+            const { meta, summary, candles, indicators, chart_type } = res;
+            const banner = document.getElementById("marketSourceBanner");
+            banner.style.display = "block";
+            banner.className = meta.is_synthetic ? "alert-banner warning" : "alert-banner info";
+            banner.textContent = `${meta.label} • ${meta.symbol} (${meta.interval}) • Latest: ${meta.latest_timestamp}`;
+
+            document.getElementById("mktSourceTag").textContent = meta.is_synthetic ? "SYNTHETIC DEMO" : meta.data_source.toUpperCase();
+            document.getElementById("kpiClose").textContent = AlgoTrade.formatCurrency(summary.latest_close, meta.currency);
+            document.getElementById("kpiLatestTs").textContent = meta.latest_timestamp;
+            const chg = document.getElementById("kpiChange");
+            chg.textContent = AlgoTrade.formatPct(summary.period_change_pct);
+            chg.className = `kpi-value ${summary.period_change_pct >= 0 ? "text-green" : "text-red"}`;
+            document.getElementById("kpiCandles").textContent = `Candles: ${meta.candles}`;
+            document.getElementById("kpiHighLow").textContent = `${AlgoTrade.formatNum(summary.period_high)} / ${AlgoTrade.formatNum(summary.period_low)}`;
+            document.getElementById("kpiVol").textContent = `Vol: ${AlgoTrade.formatNum(summary.latest_volume, 0)}`;
+
+            const dates = candles.map((c) => c.date);
+            const traces = [
+                {
+                    type: "candlestick", x: dates,
+                    open: candles.map((c) => c.open), high: candles.map((c) => c.high),
+                    low: candles.map((c) => c.low), close: candles.map((c) => c.close),
+                    name: meta.symbol, increasing: { line: { color: "#10B981" } }, decreasing: { line: { color: "#EF4444" } },
+                    yaxis: "y",
+                },
+                {
+                    type: "bar", x: dates, y: candles.map((c) => c.volume), name: "Volume",
+                    marker: { color: "rgba(59,130,246,0.35)" }, yaxis: "y2",
+                },
+            ];
+            const oscBox = document.getElementById("marketOscillatorChart");
+            if (chart_type === "overlay" && indicators) {
+                const colors = ["#06B6D4", "#3B82F6", "#F59E0B"];
+                let ci = 0;
+                Object.entries(indicators).forEach(([k, vals]) => {
+                    traces.push({ type: "scatter", mode: "lines", x: dates, y: vals, name: k.toUpperCase(), line: { color: colors[ci++ % 3], width: 1.8 }, yaxis: "y" });
+                });
+                oscBox.style.display = "none";
+            } else if (chart_type === "oscillator" && indicators && Object.keys(indicators).length) {
+                oscBox.style.display = "block";
+                const oscTraces = Object.entries(indicators).map(([k, vals]) =>
+                    k === "macd_histogram"
+                        ? { type: "bar", x: dates, y: vals, name: "Histogram" }
+                        : { type: "scatter", mode: "lines", x: dates, y: vals, name: k.toUpperCase() }
+                );
+                Plotly.newPlot("marketOscillatorChart", oscTraces, AlgoTrade.PLOTLY_LAYOUT_BASE, AlgoTrade.PLOTLY_CONFIG);
+            } else {
+                oscBox.style.display = "none";
+            }
+
+            Plotly.newPlot("marketCandleChart", traces, {
+                ...AlgoTrade.PLOTLY_LAYOUT_BASE,
+                xaxis: { ...AlgoTrade.PLOTLY_LAYOUT_BASE.xaxis, rangeslider: { visible: false } },
+                yaxis: { ...AlgoTrade.PLOTLY_LAYOUT_BASE.yaxis, domain: [0.24, 1] },
+                yaxis2: { ...AlgoTrade.PLOTLY_LAYOUT_BASE.yaxis, domain: [0, 0.19] },
+            }, AlgoTrade.PLOTLY_CONFIG);
+        } catch (err) {
+            AlgoTrade.showToast(err.message, "error");
+        }
+    }
+
+    document.getElementById("loadMarketBtn").addEventListener("click", () => { activeCsvId = null; fetchAndRender(); });
+    document.getElementById("loadDemoBtn").addEventListener("click", () => { activeCsvId = null; customInput.value = "DEMO-RELIANCE"; fetchAndRender("DEMO-RELIANCE"); });
+
+    document.getElementById("fetchGrowwQuoteBtn").addEventListener("click", async () => {
+        const sym = customInput.value.trim().toUpperCase();
+        try {
+            const res = await AlgoTrade.apiFetch(`/api/quote?symbol=${encodeURIComponent(sym)}&exchange=${exchSelect.value}`);
+            const q = res.quote;
+            AlgoTrade.showToast(`${q.exchange}:${q.symbol} LTP ₹${q.ltp ?? 'N/A'}`, "success");
+            if (q.ltp) document.getElementById("kpiClose").textContent = AlgoTrade.formatCurrency(q.ltp, "INR");
+        } catch (err) {
+            AlgoTrade.showToast(err.message, "warning");
+        }
+    });
+
+    document.getElementById("syncGrowwInstBtn").addEventListener("click", async () => {
+        try {
+            const res = await AlgoTrade.apiFetch("/api/groww/sync-instruments", { method: "POST" });
+            AlgoTrade.showToast(res.message, "success");
+            setTimeout(() => window.location.reload(), 500);
+        } catch (err) {
+            AlgoTrade.showToast(err.message, "warning");
+        }
+    });
+
+    document.getElementById("wlSearchInput").addEventListener("input", async (e) => {
+        const q = e.target.value.trim();
+        const res = await AlgoTrade.apiFetch(`/api/instruments?q=${encodeURIComponent(q)}`);
+        const sel = document.getElementById("wlInstrumentSelect");
+        sel.innerHTML = (res.instruments || []).map((i) => `<option value="${i.symbol}|${i.exchange}">${i.exchange}:${i.symbol} — ${i.company_name}</option>`).join("");
+    });
+
+    document.getElementById("addWatchlistBtn").addEventListener("click", async () => {
+        const val = document.getElementById("wlInstrumentSelect").value;
+        if (!val) return;
+        const [symbol, exchange] = val.split("|");
+        await AlgoTrade.apiFetch("/api/watchlist", { method: "POST", body: { symbol, exchange } });
+        window.location.reload();
+    });
+
+    document.querySelectorAll(".wl-load-btn").forEach((b) => {
+        b.addEventListener("click", () => {
+            customInput.value = b.dataset.symbol;
+            exchSelect.value = b.dataset.exchange;
+            fetchAndRender(b.dataset.symbol);
+        });
+    });
+
+    document.querySelectorAll(".wl-del-btn").forEach((b) => {
+        b.addEventListener("click", async () => {
+            await AlgoTrade.apiFetch(`/api/watchlist?symbol=${encodeURIComponent(b.dataset.symbol)}&exchange=${b.dataset.exchange}`, { method: "DELETE" });
+            window.location.reload();
+        });
+    });
+
+    document.getElementById("downloadCsvBtn").addEventListener("click", () => {
+        const params = new URLSearchParams({ symbol: customInput.value, exchange: exchSelect.value, interval: document.getElementById("mktInterval").value });
+        if (activeCsvId) params.set("csv_id", activeCsvId);
+        window.location.href = `/api/market-data/download?${params.toString()}`;
+    });
+
+    document.getElementById("csvUploadForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const f = document.getElementById("csvFileInput").files[0];
+        if (!f) return;
+        const fd = new FormData();
+        fd.append("file", f);
+        const res = await AlgoTrade.apiFetch("/api/market-data/upload", { method: "POST", body: fd });
+        activeCsvId = res.meta.csv_id;
+        customInput.value = res.meta.symbol;
+        fetchAndRender();
+    });
+
+    fetchAndRender("DEMO-RELIANCE");
+});
+</script>
+{% endblock %}

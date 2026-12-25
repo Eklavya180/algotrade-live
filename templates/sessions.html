@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block title %}Saved Sessions{% endblock %}
+{% block page_title %}Saved Live &amp; Replay Comparison Sessions{% endblock %}
+
+{% block content %}
+<div class="card" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <label class="form-label" for="sessionPicker" style="margin:0;">Select Saved Session:</label>
+        <select id="sessionPicker" class="form-select" style="width:360px;">
+            {% for s in sessions %}
+            <option value="{{ s.id }}" {% if selected_detail and s.id == selected_detail.session.id %}selected{% endif %}>
+                #{{ s.id }} • {{ s.exchange }}:{{ s.symbol }} ({{ s.timeframe }}) • {{ s.execution_mode }} • {{ s.status }}
+            </option>
+            {% endfor %}
+        </select>
+    </div>
+
+    {% if selected_detail %}
+    <div class="btn-group">
+        <a href="{{ url_for('comparison.api_export_session_csv', session_id=selected_detail.session.id) }}" class="btn btn-secondary btn-sm">Export Session Trades CSV</a>
+        <button id="deleteSessionBtn" type="button" class="btn btn-danger btn-sm" data-id="{{ selected_detail.session.id }}">Delete Session</button>
+    </div>
+    {% endif %}
+</div>
+
+{% if selected_detail %}
+<div class="card">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">{{ selected_detail.session.name }}</h2>
+            <p class="card-subtitle">Mode: {{ selected_detail.session.execution_mode }} / {{ selected_detail.session.simulation_mode }} &bull; Capital/Strategy: ₹{{ "{:,.2f}".format(selected_detail.session.initial_capital_per_strategy) }}</p>
+        </div>
+    </div>
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+                <tr><th>Rank</th><th>Strategy</th><th>Final Equity</th><th>Net PnL</th><th>Return %</th><th>Trades</th><th>Win Rate</th><th>Max DD</th><th>Sharpe</th><th>Sortino</th></tr>
+            </thead>
+            <tbody>
+                {% for r in selected_detail.leaderboard %}
+                <tr>
+                    <td class="mono"><strong>#{{ r.rank }}</strong></td>
+                    <td><strong>{{ r.display_name }}</strong></td>
+                    <td class="mono">₹{{ "{:,.2f}".format(r.current_portfolio_value) }}</td>
+                    <td class="mono {% if r.net_pnl >= 0 %}text-green{% else %}text-red{% endif %}">₹{{ "{:+,.2f}".format(r.net_pnl) }}</td>
+                    <td class="mono {% if r.return_pct >= 0 %}text-green{% else %}text-red{% endif %}">{{ "{:+.2f}%".format(r.return_pct) }}</td>
+                    <td class="mono">{{ r.total_trades }}</td>
+                    <td class="mono">{{ "{:.1f}%".format(r.win_rate) if r.win_rate is not none else 'N/A' }}</td>
+                    <td class="mono text-red">-{{ "{:.2f}%".format(r.max_drawdown_pct) }}</td>
+                    <td class="mono">{{ r.sharpe_ratio if r.sharpe_ratio is not none else 'N/A' }}</td>
+                    <td class="mono">{{ r.metrics.sortino_ratio if r.metrics.sortino_ratio is not none else 'N/A' }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><h2 class="card-title">Session Equity Curves</h2></div>
+    <div id="sessEquityChart" class="chart-box"></div>
+</div>
+
+<div class="card">
+    <div class="card-header"><h2 class="card-title">Session Trades ({{ selected_detail.trades|length }})</h2></div>
+    {% if selected_detail.trades %}
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead><tr><th>Ref</th><th>Strategy</th><th>Symbol</th><th>Entry</th><th>Exit</th><th>Qty</th><th>Net PnL</th><th>Return</th><th>Reason</th></tr></thead>
+            <tbody>
+                {% for t in selected_detail.trades %}
+                <tr>
+                    <td class="mono">{{ t.trade_ref }}</td>
+                    <td>{{ t.strategy_name }}</td>
+                    <td class="mono">{{ t.symbol }}</td>
+                    <td class="mono">{{ "{:,.2f}".format(t.entry_price) }}</td>
+                    <td class="mono">{{ "{:,.2f}".format(t.exit_price) }}</td>
+                    <td class="mono">{{ t.quantity }}</td>
+                    <td class="mono {% if t.net_pnl >= 0 %}text-green{% else %}text-red{% endif %}">{{ "{:+,.2f}".format(t.net_pnl) }}</td>
+                    <td class="mono {% if t.return_pct >= 0 %}text-green{% else %}text-red{% endif %}">{{ "{:+.2f}%".format(t.return_pct) }}</td>
+                    <td>{{ t.exit_reason }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty-state">No closed trades were recorded in this session.</div>
+    {% endif %}
+</div>
+{% else %}
+<div class="card empty-state">
+    <h3>No Saved Comparison Sessions</h3>
+    <p>Run a Live Strategy Comparison or Market Replay session and stop/save it to review it here.</p>
+    <a href="{{ url_for('comparison.replay_page') }}" class="btn btn-primary">Launch Market Replay</a>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    document.getElementById("sessionPicker")?.addEventListener("change", (e) => {
+        if (e.target.value) window.location.href = `/sessions/${e.target.value}`;
+    });
+    document.getElementById("deleteSessionBtn")?.addEventListener("click", (e) => {
+        const sid = e.target.dataset.id;
+        AlgoTrade.showConfirm("Delete Session?", "Permanently remove this saved session and its trades?", async () => {
+            await AlgoTrade.apiFetch(`/api/sessions/${sid}`, { method: "DELETE" });
+            window.location.href = "/sessions";
+        });
+    });
+
+    const detail = {{ selected_detail | tojson }};
+    if (!detail) return;
+    const traces = Object.values(detail.equity_curves || {}).map((c) => ({
+        type: "scatter", mode: "lines", name: c.display_name,
+        x: c.points.map((p) => p.timestamp), y: c.points.map((p) => p.total_equity),
+        line: { color: c.color_hex, width: 2.2 },
+    }));
+    if (traces.length) {
+        Plotly.newPlot("sessEquityChart", traces, AlgoTrade.PLOTLY_LAYOUT_BASE, AlgoTrade.PLOTLY_CONFIG);
+    }
+});
+</script>
+{% endblock %}

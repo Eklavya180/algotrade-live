@@ -1,0 +1,204 @@
+{% extends "base.html" %}
+{% block title %}Market Replay Mode{% endblock %}
+{% block page_title %}Historical Market Replay Console{% endblock %}
+{% block mode_badge %}
+<span class="status-pill replay-badge">MARKET REPLAY MODE</span>
+{% endblock %}
+
+{% block content %}
+<div class="alert-banner warning" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+    <span>
+        <strong>MARKET REPLAY MODE:</strong> Replays historical candles sequentially into the exact same multi-strategy &amp; paper-trading pipeline used in live trading. Future candles are strictly hidden.
+    </span>
+    <span id="replayProgressBadge" class="badge badge-amber">0 / 0 Candles (0%)</span>
+</div>
+
+<!-- Replay Setup & Transport Bar -->
+<div class="card">
+    <div class="form-grid">
+        <div class="form-group">
+            <label class="form-label" for="lcSymbol">Instrument</label>
+            <select id="lcSymbol" class="form-select">
+                <option value="DEMO-RELIANCE" selected>DEMO-RELIANCE (Offline 600 Candles)</option>
+                {% for inst in instruments %}
+                <option value="{{ inst.symbol }}">{{ inst.symbol }} — {{ inst.company_name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="form-group">
+            <label class="form-label" for="lcExchange">Exchange</label>
+            <select id="lcExchange" class="form-select">
+                <option value="NSE" selected>NSE</option>
+                <option value="BSE">BSE</option>
+            </select>
+        </div>
+        <div class="form-group">
+            <label class="form-label" for="lcTimeframe">Timeframe</label>
+            <select id="lcTimeframe" class="form-select">
+                <option value="1d" selected>1 Day (Full Dataset)</option>
+                <option value="5m">5 Minutes</option>
+                <option value="15m">15 Minutes</option>
+                <option value="1h">1 Hour</option>
+            </select>
+        </div>
+        <div class="form-group">
+            <label class="form-label" for="lcCapital">Capital / Strategy (₹)</label>
+            <input id="lcCapital" type="number" class="form-control mono" value="{{ settings.default_initial_capital }}">
+        </div>
+        <div class="form-group">
+            <label class="form-label" for="replaySpeedSelect">Replay Speed</label>
+            <select id="replaySpeedSelect" class="form-select mono">
+                {% for spd in replay_speeds %}
+                <option value="{{ spd }}" {% if spd == 10 %}selected{% endif %}>{{ spd }}x Speed</option>
+                {% endfor %}
+            </select>
+        </div>
+    </div>
+
+    <!-- Hidden compat inputs for shared LiveDashboard controller -->
+    <input id="lcExecMode" type="hidden" value="REPLAY">
+    <input id="lcSimMode" type="hidden" value="POSITIONAL">
+    <input id="lcAlloc" type="hidden" value="{{ settings.capital_allocation_pct }}">
+    <input id="lcSl" type="hidden" value="{{ settings.stop_loss_pct }}">
+    <input id="lcTp" type="hidden" value="{{ settings.take_profit_pct }}">
+    <input id="lcFee" type="hidden" value="{{ settings.transaction_fee_pct }}">
+    <input id="lcSlip" type="hidden" value="{{ settings.slippage_pct }}">
+
+    <div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:12px;">
+        {% for s in strategies %}
+        <label class="checkbox-row">
+            <input type="checkbox" class="lc-strat-cb" value="{{ s.name }}" checked>
+            <span style="display:inline-flex;align-items:center;gap:5px;">
+                <span style="width:10px;height:10px;border-radius:50%;background:{{ s.color_hex }};"></span>
+                {{ s.display_name }}
+            </span>
+        </label>
+        {% endfor %}
+    </div>
+
+    <div class="btn-group">
+        <button id="btnStartLive" type="button" class="btn btn-primary">Play / Start Replay</button>
+        <button id="btnPause" type="button" class="btn btn-amber btn-sm">Pause</button>
+        <button id="btnResume" type="button" class="btn btn-success btn-sm">Resume</button>
+        <button id="btnStepCandle" type="button" class="btn btn-secondary btn-sm">Next Candle &rarr;</button>
+        <button id="btnRestartReplay" type="button" class="btn btn-secondary btn-sm">Restart</button>
+        <button id="btnStop" type="button" class="btn btn-danger btn-sm">Stop &amp; Save</button>
+        <a id="btnExportSession" href="#" class="btn btn-secondary btn-sm" style="display:none;">Export CSV</a>
+    </div>
+</div>
+
+<!-- Summary KPIs -->
+<div class="grid-kpi">
+    <div class="kpi-card">
+        <div class="kpi-label"><span>Leading Strategy</span><span id="sumStatusBadge" class="badge badge-amber">{{ snapshot.status }}</span></div>
+        <div id="sumLeader" class="kpi-value" style="font-size:16px;">{{ snapshot.summary.leading_strategy or 'N/A' }}</div>
+        <div id="sumLeaderRet" class="kpi-sub">Return: --</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label"><span>Lowest Drawdown</span></div>
+        <div id="sumLowestDd" class="kpi-value" style="font-size:16px;">{{ snapshot.summary.lowest_drawdown_strategy or 'N/A' }}</div>
+        <div id="sumLowestDdVal" class="kpi-sub">Max DD: --</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label"><span>Total Simulated Trades</span></div>
+        <div id="sumTotalTrades" class="kpi-value">{{ snapshot.summary.total_simulated_trades }}</div>
+        <div id="sumSampleWarn" class="kpi-sub text-amber">Replay simulation</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label"><span>Latest Replay Price</span></div>
+        <div id="sumLatestPrice" class="kpi-value">--</div>
+        <div id="sumLatestTs" class="kpi-sub">--</div>
+    </div>
+</div>
+
+<!-- Leaderboard -->
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">Replay Strategy Leaderboard</h2>
+        <select id="lbSortSelect" class="form-select" style="width:190px;">
+            <option value="return_pct" selected>Highest Return (%)</option>
+            <option value="net_pnl">Highest Net Profit (₹)</option>
+            <option value="drawdown">Lowest Drawdown (%)</option>
+            <option value="win_rate">Highest Win Rate (%)</option>
+            <option value="sharpe">Highest Sharpe Ratio</option>
+            <option value="profit_factor">Highest Profit Factor</option>
+        </select>
+    </div>
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Rank</th><th>Strategy</th><th>Signal</th><th>Position</th>
+                    <th>Initial Cap</th><th>Cash</th><th>Invested</th><th>Equity</th>
+                    <th>Realized</th><th>Unrealized</th><th>Net PnL</th><th>Return %</th>
+                    <th>Trades</th><th>Win Rate</th><th>Max DD</th><th>Last Update</th>
+                </tr>
+            </thead>
+            <tbody id="leaderboardBody">
+                <tr><td colspan="16" class="empty-state">Click <strong>Play / Start Replay</strong> to stream historical candles sequentially.</td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Charts -->
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">Comparative Replay Equity Curve</h2>
+        <div class="btn-group">
+            <button type="button" class="btn btn-primary btn-sm eq-mode-btn" data-mode="equity">Portfolio Value (₹)</button>
+            <button type="button" class="btn btn-secondary btn-sm eq-mode-btn" data-mode="return_pct">Return (%)</button>
+            <button type="button" class="btn btn-secondary btn-sm eq-mode-btn" data-mode="net_pnl">Net PnL (₹)</button>
+            <button type="button" class="btn btn-secondary btn-sm eq-mode-btn" data-mode="drawdown">Drawdown (%)</button>
+        </div>
+    </div>
+    <div id="liveEquityChart" class="chart-box-tall"></div>
+</div>
+
+<div class="grid-2">
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Replay Candlestick &amp; Signals</h2>
+            <select id="markerStrategySelect" class="form-select" style="width:180px;">
+                {% for s in strategies %}
+                <option value="{{ s.name }}">{{ s.display_name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div id="liveCandleChart" class="chart-box"></div>
+    </div>
+    <div class="card">
+        <div class="card-header"><h2 class="card-title">Profit/Loss &amp; Drawdown Bars</h2></div>
+        <div id="liveBarChart" class="chart-box"></div>
+    </div>
+</div>
+
+<!-- Activity Log -->
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">Replay Activity &amp; Signal Explanations</h2>
+        <div class="btn-group">
+            <select id="logLevelFilter" class="form-select" style="width:140px;">
+                <option value="">All Events</option>
+                <option value="BUY">BUY</option>
+                <option value="SELL">SELL</option>
+                <option value="HOLD">HOLD</option>
+            </select>
+            <input id="logSearch" type="text" class="form-control" style="width:180px;" placeholder="Search log...">
+        </div>
+    </div>
+    <div id="activityFeedBox" class="activity-feed"></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/live_dashboard.js') }}"></script>
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    LiveDashboard.init({
+        initialSnapshot: {{ snapshot | tojson }},
+        defaultMode: "REPLAY",
+    });
+});
+</script>
+{% endblock %}

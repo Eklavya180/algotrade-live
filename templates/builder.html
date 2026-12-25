@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Strategy Builder{% endblock %}
+{% block page_title %}Algorithmic Strategy Builder &amp; Presets{% endblock %}
+
+{% block content %}
+<div class="alert-banner info">
+    Customize and persist default indicator parameters for all 5 algorithms. These saved presets are automatically applied when starting Live Strategy Comparison or Market Replay sessions.
+</div>
+
+<div class="grid-2">
+    {% for s in strategies %}
+    {% set cfg = saved_configs.get(s.name, {}) %}
+    {% set params = cfg.get('parameters', s.default_params) %}
+    <form class="card strategy-preset-form" data-strategy="{{ s.name }}">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title" style="display:flex;align-items:center;gap:8px;">
+                    <span style="width:12px;height:12px;border-radius:50%;background:{{ s.color_hex }};"></span>
+                    {{ s.display_name }}
+                </h2>
+                <p class="card-subtitle">{{ s.description }}</p>
+            </div>
+        </div>
+        <div class="form-grid">
+            {% for p in s.param_schema %}
+            <div class="form-group">
+                <label class="form-label">{{ p.label }}</label>
+                <input type="number" name="{{ p.name }}" min="{{ p.min }}" max="{{ p.max }}" step="{{ p.step }}"
+                    value="{{ params.get(p.name, p.default) }}" class="form-control mono">
+            </div>
+            {% endfor %}
+        </div>
+        <button type="submit" class="btn btn-primary btn-sm">Save Preset</button>
+    </form>
+    {% endfor %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    document.querySelectorAll(".strategy-preset-form").forEach((form) => {
+        form.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const strat = form.dataset.strategy;
+            const parameters = {};
+            form.querySelectorAll("input").forEach((inp) => {
+                parameters[inp.name] = Number(inp.value);
+            });
+            try {
+                const res = await AlgoTrade.apiFetch(`/api/strategies/${strat}`, {
+                    method: "PUT",
+                    body: { parameters },
+                });
+                AlgoTrade.showToast(res.message, "success");
+            } catch (err) {
+                AlgoTrade.showToast(err.message, "error");
+            }
+        });
+    });
+});
+</script>
+{% endblock %}

@@ -1,0 +1,255 @@
+{% extends "base.html" %}
+{% block title %}Live Strategy Comparison{% endblock %}
+{% block page_title %}Live Strategy Comparison Console{% endblock %}
+{% block mode_badge %}
+<span id="liveModeBadge" class="status-pill paper-badge">LIVE MARKET / COMPARISON</span>
+{% endblock %}
+
+{% block content %}
+<!-- Control Panel -->
+<div class="card">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">Simultaneous Multi-Strategy Session Configuration</h2>
+            <p class="card-subtitle">All selected algorithms receive identical synchronized market candles and manage independent ₹ virtual portfolios</p>
+        </div>
+        <div class="btn-group">
+            <button id="btnStartLive" type="button" class="btn btn-primary">Start Live Comparison</button>
+            <button id="btnPause" type="button" class="btn btn-amber btn-sm">Pause</button>
+            <button id="btnResume" type="button" class="btn btn-success btn-sm">Resume</button>
+            <button id="btnStop" type="button" class="btn btn-danger btn-sm">Stop &amp; Save</button>
+            <a id="btnExportSession" href="#" class="btn btn-secondary btn-sm" style="display:none;">Export CSV</a>
+            <button id="btnResetSession" type="button" class="btn btn-secondary btn-sm">Reset</button>
+        </div>
+    </div>
+
+    <div class="form-grid">
+        <div class="form-group">
+            <label class="form-label" for="lcSymbol">Stock Symbol</label>
+            <select id="lcSymbol" class="form-select">
+                <option value="DEMO-RELIANCE">DEMO-RELIANCE (Offline 600 Candles)</option>
+                {% for inst in instruments %}
+                <option value="{{ inst.symbol }}" {% if inst.symbol == 'RELIANCE' %}selected{% endif %}>{{ inst.symbol }} — {{ inst.company_name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="form-group">
+            <label class="form-label" for="lcExchange">Exchange</label>
+            <select id="lcExchange" class="form-select">
+                <option value="NSE" selected>NSE (Cash)</option>
+                <option value="BSE">BSE (Cash)</option>
+            </select>
+        </div>
+        <div class="form-group">
+            <label class="form-label" for="lcTimeframe">Timeframe</label>
+            <select id="lcTimeframe" class="form-select">
+                <option value="1m" selected>1 Minute</option>
+                <option value="3m">3 Minutes</option>
+                <option value="5m">5 Minutes</option>
+                <option value="15m">15 Minutes</option>
+                <option value="30m">30 Minutes</option>
+                <option value="1h">1 Hour</option>
+            </select>
+        </div>
+        <div class="form-group">
+            <label class="form-label" for="lcExecMode">Data Feed Mode</label>
+            <select id="lcExecMode" class="form-select">
+                <option value="LIVE" {% if groww_status.credentials_configured %}selected{% endif %}>LIVE MARKET (GrowwFeed)</option>
+                <option value="REPLAY" {% if not groww_status.credentials_configured %}selected{% endif %}>MARKET REPLAY (Historical)</option>
+            </select>
+        </div>
+        <div class="form-group">
+            <label class="form-label" for="lcSimMode">Session Mode</label>
+            <select id="lcSimMode" class="form-select">
+                <option value="INTRADAY">Intraday (Auto Square-Off)</option>
+                <option value="POSITIONAL">Positional (Persist Holdings)</option>
+            </select>
+        </div>
+        <div class="form-group">
+            <label class="form-label" for="lcCapital">Capital / Strategy (₹)</label>
+            <input id="lcCapital" type="number" class="form-control mono" value="{{ settings.default_initial_capital }}">
+        </div>
+        <div class="form-group">
+            <label class="form-label" for="lcAlloc">Position Size (%)</label>
+            <input id="lcAlloc" type="number" class="form-control mono" value="{{ settings.capital_allocation_pct }}">
+        </div>
+        <div class="form-group">
+            <label class="form-label" for="lcSl">Stop Loss (%)</label>
+            <input id="lcSl" type="number" step="0.1" class="form-control mono" value="{{ settings.stop_loss_pct }}">
+        </div>
+        <div class="form-group">
+            <label class="form-label" for="lcTp">Take Profit (%)</label>
+            <input id="lcTp" type="number" step="0.1" class="form-control mono" value="{{ settings.take_profit_pct }}">
+        </div>
+        <div class="form-group">
+            <label class="form-label" for="lcFee">Fee (%) / Slip (%)</label>
+            <div style="display:flex;gap:6px;">
+                <input id="lcFee" type="number" step="0.01" class="form-control mono" value="{{ settings.transaction_fee_pct }}" title="Transaction Fee %">
+                <input id="lcSlip" type="number" step="0.01" class="form-control mono" value="{{ settings.slippage_pct }}" title="Slippage %">
+            </div>
+        </div>
+    </div>
+
+    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+        <div style="display:flex;gap:14px;flex-wrap:wrap;">
+            {% for s in strategies %}
+            <label class="checkbox-row">
+                <input type="checkbox" class="lc-strat-cb" value="{{ s.name }}" checked>
+                <span style="display:inline-flex;align-items:center;gap:5px;">
+                    <span style="width:10px;height:10px;border-radius:50%;background:{{ s.color_hex }};"></span>
+                    {{ s.display_name }}
+                </span>
+            </label>
+            {% endfor %}
+        </div>
+        <span class="text-muted" style="font-size:11.5px;">Note: Simulated fills assume configured slippage &amp; fees; they do not guarantee real market fills.</span>
+    </div>
+</div>
+
+<!-- 7 Summary Cards -->
+<div class="grid-kpi">
+    <div class="kpi-card">
+        <div class="kpi-label"><span>Leading Strategy</span><span id="sumStatusBadge" class="badge badge-blue">{{ snapshot.status }}</span></div>
+        <div id="sumLeader" class="kpi-value" style="font-size:16px;">{{ snapshot.summary.leading_strategy or 'N/A' }}</div>
+        <div id="sumLeaderRet" class="kpi-sub">Return: --</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label"><span>Lowest Drawdown</span></div>
+        <div id="sumLowestDd" class="kpi-value" style="font-size:16px;">{{ snapshot.summary.lowest_drawdown_strategy or 'N/A' }}</div>
+        <div id="sumLowestDdVal" class="kpi-sub">Max DD: --</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label"><span>Total Simulated Trades</span></div>
+        <div id="sumTotalTrades" class="kpi-value">{{ snapshot.summary.total_simulated_trades }}</div>
+        <div id="sumSampleWarn" class="kpi-sub text-amber">Awaiting sufficient sample (&ge;5)</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label"><span>Active Strategies</span></div>
+        <div id="sumActiveCount" class="kpi-value">{{ snapshot.summary.active_strategies_count }}</div>
+        <div class="kpi-sub">Independent virtual wallets</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label"><span>Market Connection</span></div>
+        <div id="sumConnState" class="kpi-value" style="font-size:15px;">{{ groww_status.state }}</div>
+        <div class="kpi-sub">{{ 'Credentials Ready' if groww_status.credentials_configured else 'Use Replay or set .env' }}</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label"><span>Latest Market Price</span></div>
+        <div id="sumLatestPrice" class="kpi-value">{{ '₹' + "{:,.2f}".format(snapshot.latest_price) if snapshot.latest_price else '--' }}</div>
+        <div id="sumLatestTs" class="kpi-sub">{{ snapshot.latest_timestamp[:19] if snapshot.latest_timestamp else '--' }}</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label"><span>Session Duration</span></div>
+        <div id="sumDuration" class="kpi-value">00:00</div>
+        <div id="sumModeText" class="kpi-sub">Mode: {{ snapshot.execution_mode }}</div>
+    </div>
+</div>
+
+<!-- Real-Time Comparison Leaderboard -->
+<div class="card">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">Real-Time Strategy Leaderboard</h2>
+            <p class="card-subtitle">Updated automatically via Flask-SocketIO without page reloads</p>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+            <label class="form-label" for="lbSortSelect" style="margin:0;">Rank By:</label>
+            <select id="lbSortSelect" class="form-select" style="width:190px;">
+                <option value="return_pct" selected>Highest Return (%)</option>
+                <option value="net_pnl">Highest Net Profit (₹)</option>
+                <option value="drawdown">Lowest Drawdown (%)</option>
+                <option value="win_rate">Highest Win Rate (%)</option>
+                <option value="sharpe">Highest Sharpe Ratio</option>
+                <option value="profit_factor">Highest Profit Factor</option>
+            </select>
+        </div>
+    </div>
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Rank</th><th>Strategy</th><th>Signal</th><th>Position</th>
+                    <th>Initial Cap</th><th>Cash</th><th>Invested</th><th>Equity</th>
+                    <th>Realized</th><th>Unrealized</th><th>Net PnL</th><th>Return %</th>
+                    <th>Trades</th><th>Win Rate</th><th>Max DD</th><th>Last Update</th>
+                </tr>
+            </thead>
+            <tbody id="leaderboardBody">
+                <tr><td colspan="16" class="empty-state">Configure parameters above and click <strong>Start Live Comparison</strong> (or use <strong>Market Replay</strong> when NSE/BSE is closed).</td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Multi-Line Equity Curve -->
+<div class="card">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">Real-Time Multi-Strategy Equity Comparison</h2>
+            <p class="card-subtitle">Zoom and pan state is preserved dynamically as new candles arrive</p>
+        </div>
+        <div class="btn-group">
+            <button type="button" class="btn btn-primary btn-sm eq-mode-btn" data-mode="equity">Portfolio Value (₹)</button>
+            <button type="button" class="btn btn-secondary btn-sm eq-mode-btn" data-mode="return_pct">Return (%)</button>
+            <button type="button" class="btn btn-secondary btn-sm eq-mode-btn" data-mode="net_pnl">Net PnL (₹)</button>
+            <button type="button" class="btn btn-secondary btn-sm eq-mode-btn" data-mode="drawdown">Drawdown (%)</button>
+        </div>
+    </div>
+    <div id="liveEquityChart" class="chart-box-tall"></div>
+</div>
+
+<!-- Candlestick + Strategy Markers & Comparative Bars -->
+<div class="grid-2">
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Candlestick &amp; Strategy Executions</h2>
+            <select id="markerStrategySelect" class="form-select" style="width:180px;">
+                {% for s in strategies %}
+                <option value="{{ s.name }}">{{ s.display_name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div id="liveCandleChart" class="chart-box"></div>
+    </div>
+    <div class="card">
+        <div class="card-header"><h2 class="card-title">Real-Time Profit/Loss &amp; Drawdown Comparison</h2></div>
+        <div id="liveBarChart" class="chart-box"></div>
+    </div>
+</div>
+
+<!-- Live Activity & Signal Log -->
+<div class="card">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">Live Activity &amp; Signal Explanation Log</h2>
+            <p class="card-subtitle">Streaming events from GrowwFeed, CandleBuilder, StrategyManager, and PaperTradingEngine</p>
+        </div>
+        <div class="btn-group">
+            <select id="logLevelFilter" class="form-select" style="width:140px;">
+                <option value="">All Events</option>
+                <option value="BUY">BUY Only</option>
+                <option value="SELL">SELL Only</option>
+                <option value="HOLD">HOLD Only</option>
+                <option value="CONNECTION">Connection</option>
+                <option value="WARNING">Warnings</option>
+            </select>
+            <input id="logSearch" type="text" class="form-control" style="width:180px;" placeholder="Filter strategy/text...">
+        </div>
+    </div>
+    <div id="activityFeedBox" class="activity-feed">
+        <div class="empty-state">No live session events yet.</div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/live_dashboard.js') }}"></script>
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    LiveDashboard.init({
+        initialSnapshot: {{ snapshot | tojson }},
+        defaultMode: "LIVE",
+    });
+});
+</script>
+{% endblock %}

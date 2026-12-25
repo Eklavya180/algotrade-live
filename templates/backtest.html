@@ -1,0 +1,238 @@
+{% extends "base.html" %}
+{% block title %}Strategy Backtesting{% endblock %}
+{% block page_title %}Strategy Backtesting Lab{% endblock %}
+
+{% block content %}
+<form id="backtestForm" class="grid-sidebar-layout">
+    <!-- Left Configuration Panel -->
+    <div>
+        <div class="card">
+            <div class="card-header">
+                <h2 class="card-title">1. Market &amp; Capital</h2>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="btSymbol">Instrument</label>
+                <select id="btSymbol" class="form-select">
+                    {% for cat, items in catalog.items() %}
+                    <optgroup label="{{ cat }}">
+                        {% for item in items %}
+                        <option value="{{ item.symbol }}" {% if item.symbol == 'DEMO-RELIANCE' %}selected{% endif %}>
+                            {{ item.symbol }} — {{ item.name }}
+                        </option>
+                        {% endfor %}
+                    </optgroup>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="btCustomSymbol">Or Custom Ticker (optional)</label>
+                <input id="btCustomSymbol" type="text" class="form-control" placeholder="e.g. RELIANCE.NS, AAPL, BTC-USD">
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="btCsvFile">Or Upload Custom CSV (optional)</label>
+                <input id="btCsvFile" type="file" accept=".csv" class="form-control" style="padding:5px 8px;">
+            </div>
+
+            <div class="form-grid">
+                <div class="form-group">
+                    <label class="form-label" for="btStart">Start Date</label>
+                    <input id="btStart" type="date" class="form-control" value="{{ default_start }}">
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="btEnd">End Date</label>
+                    <input id="btEnd" type="date" class="form-control" value="{{ default_end }}">
+                </div>
+            </div>
+
+            <div class="form-grid">
+                <div class="form-group">
+                    <label class="form-label" for="btInterval">Timeframe</label>
+                    <select id="btInterval" class="form-select">
+                        {% for key, info in intervals.items() %}
+                        <option value="{{ key }}" {% if key == '1d' %}selected{% endif %}>{{ info.label }} ({{ key }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="btCapital">Initial Capital</label>
+                    <input id="btCapital" type="number" step="100" min="100" class="form-control mono" value="{{ settings.default_initial_capital }}">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Right Strategy & Risk Panel -->
+    <div>
+        <div class="card">
+            <div class="card-header">
+                <h2 class="card-title">2. Algorithmic Strategy &amp; Parameters</h2>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="btStrategy">Trading Strategy</label>
+                <select id="btStrategy" class="form-select">
+                    {% for s in strategies %}
+                    <option value="{{ s.name }}" {% if s.name == settings.default_strategy %}selected{% endif %}>
+                        {{ s.display_name }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div id="strategyDescBox" class="alert-banner info"></div>
+
+            <div id="dynamicParamsGrid" class="form-grid"></div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h2 class="card-title">3. Position Sizing, Risk &amp; Execution Costs</h2>
+            </div>
+
+            <div class="form-grid">
+                <div class="form-group">
+                    <label class="form-label" for="btAlloc">Capital Allocation / Trade (%)</label>
+                    <input id="btAlloc" type="number" step="1" min="1" max="100" class="form-control mono" value="{{ settings.capital_allocation_pct }}">
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="btFee">Transaction Fee (%)</label>
+                    <input id="btFee" type="number" step="0.01" min="0" max="5" class="form-control mono" value="{{ settings.transaction_fee_pct }}">
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="btSlip">Slippage (%)</label>
+                    <input id="btSlip" type="number" step="0.01" min="0" max="5" class="form-control mono" value="{{ settings.slippage_pct }}">
+                </div>
+            </div>
+
+            <div class="form-grid">
+                <div class="form-group">
+                    <label class="checkbox-row">
+                        <input id="btEnableSl" type="checkbox" {% if settings.enable_stop_loss %}checked{% endif %}>
+                        <span>Enable Stop Loss (%)</span>
+                    </label>
+                    <input id="btSl" type="number" step="0.1" min="0" max="50" class="form-control mono" value="{{ settings.stop_loss_pct }}">
+                </div>
+                <div class="form-group">
+                    <label class="checkbox-row">
+                        <input id="btEnableTp" type="checkbox" {% if settings.enable_take_profit %}checked{% endif %}>
+                        <span>Enable Take Profit (%)</span>
+                    </label>
+                    <input id="btTp" type="number" step="0.1" min="0" max="200" class="form-control mono" value="{{ settings.take_profit_pct }}">
+                </div>
+                <div class="form-group">
+                    <label class="checkbox-row">
+                        <input id="btEnableTsl" type="checkbox" {% if settings.enable_trailing_stop %}checked{% endif %}>
+                        <span>Enable Trailing Stop (%)</span>
+                    </label>
+                    <input id="btTsl" type="number" step="0.1" min="0" max="50" class="form-control mono" value="{{ settings.trailing_stop_pct }}">
+                </div>
+            </div>
+
+            <div class="btn-group" style="margin-top: 10px;">
+                <button id="runBacktestBtn" type="submit" class="btn btn-primary">Run Backtest</button>
+                <button id="resetBtBtn" type="button" class="btn btn-secondary">Reset Configuration</button>
+            </div>
+        </div>
+    </div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    const strategies = {{ strategies | tojson }};
+    const strategySelect = document.getElementById("btStrategy");
+    const paramsGrid = document.getElementById("dynamicParamsGrid");
+    const descBox = document.getElementById("strategyDescBox");
+
+    function renderStrategyParams() {
+        const meta = strategies.find((s) => s.name === strategySelect.value);
+        if (!meta) return;
+        descBox.textContent = meta.description;
+        paramsGrid.innerHTML = meta.param_schema.map((p) => `
+            <div class="form-group">
+                <label class="form-label" for="param_${p.name}">${p.label}</label>
+                <input id="param_${p.name}" name="${p.name}" type="number"
+                    min="${p.min}" max="${p.max}" step="${p.step}" value="${p.default}"
+                    class="form-control mono dynamic-param">
+            </div>
+        `).join("");
+    }
+
+    strategySelect.addEventListener("change", renderStrategyParams);
+    renderStrategyParams();
+
+    // Allow preselecting strategy via query param ?strategy=EMA_Crossover
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get("strategy")) {
+        strategySelect.value = urlParams.get("strategy");
+        renderStrategyParams();
+    }
+
+    document.getElementById("resetBtBtn").addEventListener("click", () => {
+        document.getElementById("backtestForm").reset();
+        renderStrategyParams();
+        AlgoTrade.showToast("Backtest configuration reset to defaults.", "info");
+    });
+
+    document.getElementById("backtestForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const btn = document.getElementById("runBacktestBtn");
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner"></span> Running Backtest...';
+
+        try {
+            let csvId = null;
+            let symbol = document.getElementById("btCustomSymbol").value.trim().toUpperCase() || document.getElementById("btSymbol").value;
+            const csvFile = document.getElementById("btCsvFile").files[0];
+
+            if (csvFile) {
+                const fd = new FormData();
+                fd.append("file", csvFile);
+                const upRes = await AlgoTrade.apiFetch("/api/market-data/upload", { method: "POST", body: fd });
+                csvId = upRes.meta.csv_id;
+                symbol = upRes.meta.symbol;
+            }
+
+            const parameters = {};
+            document.querySelectorAll(".dynamic-param").forEach((inp) => {
+                parameters[inp.name] = Number(inp.value);
+            });
+
+            const payload = {
+                symbol,
+                csv_id: csvId,
+                start_date: document.getElementById("btStart").value,
+                end_date: document.getElementById("btEnd").value,
+                interval: document.getElementById("btInterval").value,
+                initial_capital: Number(document.getElementById("btCapital").value),
+                strategy: strategySelect.value,
+                parameters,
+                capital_allocation_pct: Number(document.getElementById("btAlloc").value),
+                fee_pct: Number(document.getElementById("btFee").value),
+                slippage_pct: Number(document.getElementById("btSlip").value),
+                enable_stop_loss: document.getElementById("btEnableSl").checked,
+                stop_loss_pct: Number(document.getElementById("btSl").value),
+                enable_take_profit: document.getElementById("btEnableTp").checked,
+                take_profit_pct: Number(document.getElementById("btTp").value),
+                enable_trailing_stop: document.getElementById("btEnableTsl").checked,
+                trailing_stop_pct: Number(document.getElementById("btTsl").value),
+                save: true,
+            };
+
+            const res = await AlgoTrade.apiFetch("/api/backtest", { method: "POST", body: payload });
+            AlgoTrade.showToast("Backtest completed and saved.", "success");
+            window.location.href = `/results/${res.backtest.id}`;
+        } catch (err) {
+            AlgoTrade.showToast(err.message, "error");
+        } finally {
+            btn.disabled = false;
+            btn.textContent = "Run Backtest";
+        }
+    });
+});
+</script>
+{% endblock %}

@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+{% block title %}Performance Analytics{% endblock %}
+{% block page_title %}Performance Analytics &amp; Backtest Reports{% endblock %}
+
+{% block content %}
+<div class="card" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <label class="form-label" for="runSelector" style="margin:0;">Saved Historical Backtest:</label>
+        <select id="runSelector" class="form-select" style="width:340px;">
+            {% for r in saved_runs %}
+            <option value="{{ r.id }}" {% if selected_run and r.id == selected_run.id %}selected{% endif %}>
+                #{{ r.id }} • {{ r.symbol }} • {{ r.strategy_name }} ({{ "{:+.2f}%".format(r.return_pct) }})
+            </option>
+            {% endfor %}
+        </select>
+    </div>
+
+    {% if selected_run %}
+    <div class="btn-group">
+        <a href="{{ url_for('backtesting.api_export_backtest_csv', backtest_id=selected_run.id) }}" class="btn btn-secondary btn-sm">Export CSV</a>
+        <a href="{{ url_for('backtesting.backtest_page', strategy=selected_run.strategy_name) }}" class="btn btn-secondary btn-sm">Rerun Strategy</a>
+        <a href="{{ url_for('backtesting.comparison_page') }}" class="btn btn-primary btn-sm">Compare Historical Strategies</a>
+    </div>
+    {% endif %}
+</div>
+
+{% if selected_run %}
+{% set m = selected_run.metrics %}
+<div class="grid-kpi">
+    <div class="kpi-card">
+        <div class="kpi-label"><span>Initial / Final Equity</span><span class="badge badge-blue">{{ selected_run.timeframe }}</span></div>
+        <div class="kpi-value">₹{{ "{:,.2f}".format(m.final_portfolio_value) }}</div>
+        <div class="kpi-sub">Initial: ₹{{ "{:,.2f}".format(m.initial_capital) }}</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label"><span>Net PnL / Excess vs B&amp;H</span></div>
+        <div class="kpi-value {% if m.net_profit_loss >= 0 %}text-green{% else %}text-red{% endif %}">{{ "{:+,.2f}".format(m.net_profit_loss) }}</div>
+        <div class="kpi-sub">Return: {{ "{:+.2f}%".format(m.total_return_pct) }} (Excess: {{ "{:+.2f}%".format(m.excess_return_pct) if m.excess_return_pct is not none else 'N/A' }})</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label"><span>Win Rate</span></div>
+        <div class="kpi-value">{{ "{:.2f}%".format(m.win_rate) if m.win_rate is not none else 'N/A' }}</div>
+        <div class="kpi-sub">{{ m.winning_trades }}W / {{ m.losing_trades }}L ({{ m.total_completed_trades }} trades)</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label"><span>Max Drawdown</span></div>
+        <div class="kpi-value text-red">-{{ "{:.2f}%".format(m.max_drawdown_pct) }}</div>
+        <div class="kpi-sub">Profit Factor: {{ "{:.3f}".format(m.profit_factor) if m.profit_factor is not none else 'N/A' }}</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label"><span>Sharpe / Sortino Ratio</span></div>
+        <div class="kpi-value" style="font-size:17px;">{{ m.sharpe_ratio if m.sharpe_ratio is not none else 'N/A' }} / {{ m.sortino_ratio if m.sortino_ratio is not none else 'N/A' }}</div>
+        <div class="kpi-sub">Charges: ₹{{ "{:,.2f}".format(m.total_transaction_charges) }}</div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><h2 class="card-title">{{ selected_run.symbol }} — {{ selected_run.strategy_name }} Signals &amp; Price</h2></div>
+    <div id="resCandleChart" class="chart-box-tall"></div>
+    <div id="resOscChart" class="chart-box" style="display:none;margin-top:12px;"></div>
+</div>
+
+<div class="grid-2">
+    <div class="card"><div class="card-header"><h2 class="card-title">Equity Curve vs Buy &amp; Hold</h2></div><div id="resEquityChart" class="chart-box"></div></div>
+    <div class="card"><div class="card-header"><h2 class="card-title">Drawdown Curve (%)</h2></div><div id="resDrawdownChart" class="chart-box"></div></div>
+</div>
+
+<div class="grid-2">
+    <div class="card"><div class="card-header"><h2 class="card-title">Trade PnL Distribution</h2></div><div id="resPnlDistChart" class="chart-box"></div></div>
+    <div class="card"><div class="card-header"><h2 class="card-title">Monthly Returns (%)</h2></div><div id="resMonthlyChart" class="chart-box"></div></div>
+</div>
+
+<div class="card">
+    <div class="card-header"><h2 class="card-title">Simulated Trades ({{ selected_run.trades|length }})</h2></div>
+    {% if selected_run.trades %}
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead><tr><th>ID</th><th>Entry</th><th>Exit</th><th>Entry Px</th><th>Exit Px</th><th>Qty</th><th>Charges</th><th>Net PnL</th><th>Return</th><th>Reason</th></tr></thead>
+            <tbody>
+                {% for t in selected_run.trades %}
+                <tr>
+                    <td class="mono">{{ t.trade_id }}</td>
+                    <td class="mono">{{ t.entry_date[:10] }}</td>
+                    <td class="mono">{{ t.exit_date[:10] }}</td>
+                    <td class="mono">{{ "{:,.2f}".format(t.entry_price) }}</td>
+                    <td class="mono">{{ "{:,.2f}".format(t.exit_price) }}</td>
+                    <td class="mono">{{ t.quantity }}</td>
+                    <td class="mono">{{ "{:,.2f}".format(t.transaction_charges) }}</td>
+                    <td class="mono {% if t.net_pnl >= 0 %}text-green{% else %}text-red{% endif %}">{{ "{:+,.2f}".format(t.net_pnl) }}</td>
+                    <td class="mono {% if t.return_pct >= 0 %}text-green{% else %}text-red{% endif %}">{{ "{:+.2f}%".format(t.return_pct) }}</td>
+                    <td><span class="badge badge-blue">{{ t.exit_reason }}</span></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+</div>
+{% else %}
+<div class="card empty-state">
+    <h3>No Historical Backtests Saved Yet</h3>
+    <a href="{{ url_for('backtesting.backtest_page') }}" class="btn btn-primary">Run Historical Backtest</a>
+</div>
+{% endif %}
+
+{% if live_summaries %}
+<div class="card">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">Historical vs Live / Replay Session Comparison</h2>
+            <p class="card-subtitle">Note: Historical backtests use next-candle open assumptions; Live/Replay sessions use streaming ticks or sequential OHLC replay.</p>
+        </div>
+    </div>
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead><tr><th>Session</th><th>Mode</th><th>Symbol</th><th>Timeframe</th><th>Strategy</th><th>Return %</th><th>Net PnL</th><th>Max DD</th><th>Win Rate</th><th>Trades</th></tr></thead>
+            <tbody>
+                {% for ls in live_summaries %}
+                <tr>
+                    <td><a href="{{ url_for('comparison.sessions_page', session_id=ls.session_id) }}">#{{ ls.session_id }}</a></td>
+                    <td><span class="badge badge-amber">{{ ls.mode }}</span></td>
+                    <td class="mono">{{ ls.symbol }}</td>
+                    <td class="mono">{{ ls.timeframe }}</td>
+                    <td>{{ ls.strategy_name }}</td>
+                    <td class="mono {% if ls.return_pct >= 0 %}text-green{% else %}text-red{% endif %}">{{ "{:+.2f}%".format(ls.return_pct) }}</td>
+                    <td class="mono {% if ls.net_pnl >= 0 %}text-green{% else %}text-red{% endif %}">₹{{ "{:+,.2f}".format(ls.net_pnl) }}</td>
+                    <td class="mono text-red">-{{ "{:.2f}%".format(ls.max_drawdown_pct) }}</td>
+                    <td class="mono">{{ "{:.1f}%".format(ls.win_rate) if ls.win_rate is not none else 'N/A' }}</td>
+                    <td class="mono">{{ ls.total_trades }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    document.getElementById("runSelector")?.addEventListener("change", (e) => {
+        if (e.target.value) window.location.href = `/results/${e.target.value}`;
+    });
+    const run = {{ selected_run | tojson }};
+    if (!run) return;
+    const cd = run.chart_data;
+    const eq = run.equity_curve;
+    const trades = run.trades || [];
+
+    const candleTraces = [{
+        type: "candlestick", x: cd.timestamps, open: cd.open, high: cd.high, low: cd.low, close: cd.close,
+        name: run.symbol, increasing: { line: { color: "#10B981" } }, decreasing: { line: { color: "#EF4444" } },
+    }];
+    if (cd.chart_type === "overlay" && cd.indicators) {
+        const colors = ["#06B6D4", "#3B82F6", "#F59E0B"];
+        let i = 0;
+        Object.entries(cd.indicators).forEach(([k, v]) => {
+            candleTraces.push({ type: "scatter", mode: "lines", x: cd.timestamps, y: v, name: k.toUpperCase(), line: { color: colors[i++ % 3], width: 1.7 } });
+        });
+    } else if (cd.chart_type === "oscillator" && cd.indicators) {
+        document.getElementById("resOscChart").style.display = "block";
+        const oscTraces = Object.entries(cd.indicators).map(([k, v]) =>
+            k === "macd_histogram" ? { type: "bar", x: cd.timestamps, y: v, name: "Histogram" } : { type: "scatter", mode: "lines", x: cd.timestamps, y: v, name: k.toUpperCase() }
+        );
+        Plotly.newPlot("resOscChart", oscTraces, AlgoTrade.PLOTLY_LAYOUT_BASE, AlgoTrade.PLOTLY_CONFIG);
+    }
+    const buys = (cd.markers || []).filter((m) => m.side === "BUY");
+    const sells = (cd.markers || []).filter((m) => m.side === "SELL");
+    if (buys.length) candleTraces.push({ type: "scatter", mode: "markers", x: buys.map((m) => m.timestamp), y: buys.map((m) => m.price), name: "BUY", marker: { symbol: "triangle-up", size: 11, color: "#10B981" } });
+    if (sells.length) candleTraces.push({ type: "scatter", mode: "markers", x: sells.map((m) => m.timestamp), y: sells.map((m) => m.price), name: "SELL", marker: { symbol: "triangle-down", size: 11, color: "#EF4444" } });
+
+    Plotly.newPlot("resCandleChart", candleTraces, { ...AlgoTrade.PLOTLY_LAYOUT_BASE, xaxis: { ...AlgoTrade.PLOTLY_LAYOUT_BASE.xaxis, rangeslider: { visible: false } } }, AlgoTrade.PLOTLY_CONFIG);
+    Plotly.newPlot("resEquityChart", [
+        { type: "scatter", mode: "lines", x: eq.map((p) => p.timestamp), y: eq.map((p) => p.total_equity), name: "Strategy", line: { color: "#06B6D4", width: 2.3 } },
+        { type: "scatter", mode: "lines", x: eq.map((p) => p.timestamp), y: eq.map((p) => p.buy_hold_equity), name: "Buy & Hold", line: { color: "#94A3B8", width: 1.8, dash: "dot" } },
+    ], AlgoTrade.PLOTLY_LAYOUT_BASE, AlgoTrade.PLOTLY_CONFIG);
+    Plotly.newPlot("resDrawdownChart", [
+        { type: "scatter", mode: "lines", fill: "tozeroy", x: eq.map((p) => p.timestamp), y: eq.map((p) => p.drawdown_pct), name: "Drawdown %", line: { color: "#EF4444" }, fillcolor: "rgba(239,68,68,0.18)" },
+    ], AlgoTrade.PLOTLY_LAYOUT_BASE, AlgoTrade.PLOTLY_CONFIG);
+    if (trades.length) {
+        Plotly.newPlot("resPnlDistChart", [{ type: "bar", x: trades.map((t) => t.trade_id), y: trades.map((t) => t.net_pnl), marker: { color: trades.map((t) => t.net_pnl >= 0 ? "#10B981" : "#EF4444") } }], AlgoTrade.PLOTLY_LAYOUT_BASE, AlgoTrade.PLOTLY_CONFIG);
+    }
+    const mr = cd.monthly_returns || [];
+    if (mr.length) {
+        Plotly.newPlot("resMonthlyChart", [{ type: "bar", x: mr.map((x) => x.month), y: mr.map((x) => x.return_pct), marker: { color: mr.map((x) => x.return_pct >= 0 ? "#3B82F6" : "#EF4444") } }], AlgoTrade.PLOTLY_LAYOUT_BASE, AlgoTrade.PLOTLY_CONFIG);
+    }
+});
+</script>
+{% endblock %}

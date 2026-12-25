@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+ENV/
+env/
+
+# Flask & Database
+instance/
+*.db
+*.sqlite
+*.sqlite3
+data/cache/*.csv
+data/cache/*.json
+
+# Environment & Secrets
+.env
+.env.local
+
+# Testing & Logs
+.pytest_cache/
+.coverage
+htmlcov/
+*.log
+
+# IDE
+.vscode/
+.idea/
+*.swp

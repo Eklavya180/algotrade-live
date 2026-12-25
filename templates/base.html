@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}AlgoTrade Live{% endblock %} | Real-Time Strategy Comparison</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+    <script src="{{ url_for('static', filename='vendor/plotly.min.js') }}"></script>
+    <script src="{{ url_for('static', filename='vendor/socket.io.min.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+    {% block head_extra %}{% endblock %}
+</head>
+<body>
+<div id="appShell" class="app-shell">
+    <!-- Left Sidebar (12 Modules) -->
+    <aside class="sidebar" aria-label="Primary Navigation">
+        <div class="sidebar-brand">
+            <div class="brand-logo" aria-hidden="true">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                    <polyline points="22 7 13.5 15.5 8.5 10.5 2 17"></polyline>
+                    <polyline points="16 7 22 7 22 13"></polyline>
+                </svg>
+            </div>
+            <div class="brand-text">
+                <span class="brand-name">AlgoTrade Live</span>
+                <span class="brand-tagline">One Market. Multiple Strategies.</span>
+            </div>
+        </div>
+
+        <nav class="sidebar-nav">
+            <a href="{{ url_for('dashboard.index') }}" class="nav-item {% if active_page == 'dashboard' %}active{% endif %}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>
+                <span class="nav-label">1. Dashboard</span>
+            </a>
+            <a href="{{ url_for('comparison.live_compare_page') }}" class="nav-item {% if active_page == 'live' %}active{% endif %}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                <span class="nav-label">2. Live Strategy Comparison</span>
+            </a>
+            <a href="{{ url_for('market.market_explorer') }}" class="nav-item {% if active_page == 'market' %}active{% endif %}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 16l4-4 4 4 5-6"/></svg>
+                <span class="nav-label">3. Market Watch</span>
+            </a>
+            <a href="{{ url_for('comparison.builder_page') }}" class="nav-item {% if active_page == 'builder' %}active{% endif %}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                <span class="nav-label">4. Strategy Builder</span>
+            </a>
+            <a href="{{ url_for('backtesting.backtest_page') }}" class="nav-item {% if active_page == 'backtest' %}active{% endif %}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                <span class="nav-label">5. Historical Backtesting</span>
+            </a>
+            <a href="{{ url_for('comparison.replay_page') }}" class="nav-item {% if active_page == 'replay' %}active{% endif %}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 19 2 12 11 5 11 19"/><polygon points="22 19 13 12 22 5 22 19"/></svg>
+                <span class="nav-label">6. Market Replay</span>
+            </a>
+            <a href="{{ url_for('portfolio.portfolio_page') }}" class="nav-item {% if active_page == 'portfolio' %}active{% endif %}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
+                <span class="nav-label">7. Virtual Portfolios</span>
+            </a>
+            <a href="{{ url_for('portfolio.history_page') }}" class="nav-item {% if active_page == 'history' %}active{% endif %}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                <span class="nav-label">8. Trade History</span>
+            </a>
+            <a href="{{ url_for('backtesting.results_page') }}" class="nav-item {% if active_page == 'analytics' %}active{% endif %}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+                <span class="nav-label">9. Performance Analytics</span>
+            </a>
+            <a href="{{ url_for('webhooks.integration_page') }}" class="nav-item {% if active_page == 'integration' %}active{% endif %}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                <span class="nav-label">10. TradingView Integration</span>
+            </a>
+            <a href="{{ url_for('comparison.sessions_page') }}" class="nav-item {% if active_page == 'sessions' %}active{% endif %}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/></svg>
+                <span class="nav-label">11. Saved Sessions</span>
+            </a>
+            <a href="{{ url_for('settings.settings_page') }}" class="nav-item {% if active_page == 'settings' %}active{% endif %}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                <span class="nav-label">12. Settings</span>
+            </a>
+        </nav>
+
+        <div class="sidebar-footer">
+            <span class="sidebar-footer-text">Paper Trading Only &bull; Zero Real Orders</span>
+        </div>
+    </aside>
+
+    <!-- Main Wrapper -->
+    <div class="main-wrapper">
+        <header class="topbar">
+            <div class="topbar-left">
+                <button id="sidebarToggleBtn" class="icon-btn" type="button" title="Toggle sidebar" aria-label="Toggle sidebar">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+                </button>
+                <h1 class="page-heading">{% block page_title %}Dashboard{% endblock %}</h1>
+                {% block mode_badge %}{% endblock %}
+            </div>
+
+            <div class="topbar-right">
+                <span id="topbarLatestPrice" class="status-pill mono">Latest Price: --</span>
+                <span id="marketSessionText" class="status-pill">Checking Market...</span>
+                <span class="status-pill" title="Groww Market Data API Connection State">
+                    <span id="growwDot" class="status-dot warn"></span>
+                    <span id="growwStatusText">Groww: Checking...</span>
+                </span>
+                <span id="topbarClock" class="status-pill mono">--:--:-- IST</span>
+                <span class="status-pill paper-badge">Paper Trading Only</span>
+            </div>
+        </header>
+
+        <main class="page-content">
+            {% block content %}{% endblock %}
+        </main>
+    </div>
+</div>
+
+<div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+<div id="confirmModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-dialog">
+        <h3 id="confirmTitle" class="card-title" style="margin-bottom: 8px;">Confirm Action</h3>
+        <p id="confirmMessage" class="text-muted" style="margin: 0 0 18px;"></p>
+        <div class="btn-group" style="justify-content: flex-end;">
+            <button id="confirmCancelBtn" type="button" class="btn btn-secondary">Cancel</button>
+            <button id="confirmOkBtn" type="button" class="btn btn-danger">Confirm</button>
+        </div>
+    </div>
+</div>
+
+{% block scripts %}{% endblock %}
+</body>
+</html>

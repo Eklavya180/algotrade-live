@@ -1,0 +1,207 @@
+{% extends "base.html" %}
+{% block title %}Strategy Comparison{% endblock %}
+{% block page_title %}Multi-Strategy Comparison{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">Identical Dataset &amp; Risk Benchmark</h2>
+            <p class="card-subtitle">Compare multiple strategies simultaneously under identical historical candles, fees, slippage, and risk rules</p>
+        </div>
+    </div>
+
+    <div class="form-grid">
+        <div class="form-group">
+            <label class="form-label" for="cmpSymbol">Instrument</label>
+            <select id="cmpSymbol" class="form-select">
+                {% for cat, items in catalog.items() %}
+                <optgroup label="{{ cat }}">
+                    {% for it in items %}
+                    <option value="{{ it.symbol }}" {% if it.symbol == 'DEMO-RELIANCE' %}selected{% endif %}>{{ it.symbol }} — {{ it.name }}</option>
+                    {% endfor %}
+                </optgroup>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="form-group">
+            <label class="form-label" for="cmpStart">Start Date</label>
+            <input id="cmpStart" type="date" class="form-control" value="{{ default_start }}">
+        </div>
+        <div class="form-group">
+            <label class="form-label" for="cmpEnd">End Date</label>
+            <input id="cmpEnd" type="date" class="form-control" value="{{ default_end }}">
+        </div>
+        <div class="form-group">
+            <label class="form-label" for="cmpInterval">Timeframe</label>
+            <select id="cmpInterval" class="form-select">
+                {% for key, info in intervals.items() %}
+                <option value="{{ key }}" {% if key == '1d' %}selected{% endif %}>{{ info.label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="form-group">
+            <label class="form-label" for="cmpCapital">Initial Capital</label>
+            <input id="cmpCapital" type="number" class="form-control mono" value="{{ settings.default_initial_capital }}">
+        </div>
+    </div>
+
+    <div class="form-group">
+        <span class="form-label">Select Strategies to Compare (minimum 2):</span>
+        <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:4px;">
+            {% for s in strategies %}
+            <label class="checkbox-row">
+                <input type="checkbox" class="cmp-strategy-cb" value="{{ s.name }}" checked>
+                <span>{{ s.display_name }}</span>
+            </label>
+            {% endfor %}
+        </div>
+    </div>
+
+    <button id="runCompareBtn" type="button" class="btn btn-primary">Run Multi-Strategy Comparison</button>
+</div>
+
+<div id="cmpResultsWrap" style="display:none;">
+    <div class="alert-banner info">
+        <strong>Disclaimer:</strong> Historical backtest comparisons reflect past simulated behavior under configured assumptions and do not guarantee future profitability.
+    </div>
+
+    <div class="card">
+        <div class="card-header"><h2 class="card-title">Comparative Performance Table (Best Metric Highlighted)</h2></div>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Strategy</th><th>Total Return</th><th>Net PnL</th><th>Win Rate</th>
+                        <th>Max Drawdown</th><th>Sharpe Ratio</th><th>Profit Factor</th><th>Trades</th>
+                    </tr>
+                </thead>
+                <tbody id="cmpTableBody"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header"><h2 class="card-title">Combined Equity Curves vs Buy &amp; Hold</h2></div>
+        <div id="cmpEquityChart" class="chart-box-tall"></div>
+    </div>
+
+    <div class="grid-2">
+        <div class="card">
+            <div class="card-header"><h2 class="card-title">Return Comparison (%)</h2></div>
+            <div id="cmpReturnBar" class="chart-box"></div>
+        </div>
+        <div class="card">
+            <div class="card-header"><h2 class="card-title">Max Drawdown &amp; Win Rate Comparison</h2></div>
+            <div id="cmpRiskBar" class="chart-box"></div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    async function runComparison() {
+        const selected = Array.from(document.querySelectorAll(".cmp-strategy-cb:checked")).map((cb) => cb.value);
+        if (selected.length < 2) {
+            AlgoTrade.showToast("Please select at least 2 strategies.", "warning");
+            return;
+        }
+        const btn = document.getElementById("runCompareBtn");
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner"></span> Comparing...';
+
+        try {
+            const res = await AlgoTrade.apiFetch("/api/compare", {
+                method: "POST",
+                body: {
+                    symbol: document.getElementById("cmpSymbol").value,
+                    start_date: document.getElementById("cmpStart").value,
+                    end_date: document.getElementById("cmpEnd").value,
+                    interval: document.getElementById("cmpInterval").value,
+                    initial_capital: Number(document.getElementById("cmpCapital").value),
+                    strategies: selected,
+                },
+            });
+            renderComparison(res);
+        } catch (err) {
+            AlgoTrade.showToast(err.message, "error");
+        } finally {
+            btn.disabled = false;
+            btn.textContent = "Run Multi-Strategy Comparison";
+        }
+    }
+
+    function renderComparison(res) {
+        document.getElementById("cmpResultsWrap").style.display = "block";
+        const rows = res.comparisons;
+        const bestReturn = Math.max(...rows.map((r) => r.metrics.total_return_pct));
+        const bestWinRate = Math.max(...rows.map((r) => r.metrics.win_rate ?? -1));
+        const lowestDd = Math.min(...rows.map((r) => r.metrics.max_drawdown_pct));
+        const bestSharpe = Math.max(...rows.map((r) => r.metrics.sharpe_ratio ?? -999));
+
+        const tbody = document.getElementById("cmpTableBody");
+        tbody.innerHTML = rows.map((r) => {
+            const m = r.metrics;
+            return `
+            <tr>
+                <td><strong>${r.display_name}</strong></td>
+                <td class="mono ${m.total_return_pct === bestReturn ? 'text-cyan' : (m.total_return_pct >= 0 ? 'text-green' : 'text-red')}">
+                    ${AlgoTrade.formatPct(m.total_return_pct)} ${m.total_return_pct === bestReturn ? '<span class="badge badge-cyan">BEST</span>' : ''}
+                </td>
+                <td class="mono ${m.net_profit_loss >= 0 ? 'text-green' : 'text-red'}">${AlgoTrade.formatCurrency(m.net_profit_loss, res.currency)}</td>
+                <td class="mono">${m.win_rate !== null ? m.win_rate.toFixed(2) + '%' : 'N/A'} ${m.win_rate === bestWinRate && bestWinRate >= 0 ? '<span class="badge badge-green">TOP</span>' : ''}</td>
+                <td class="mono text-red">-${m.max_drawdown_pct.toFixed(2)}% ${m.max_drawdown_pct === lowestDd ? '<span class="badge badge-blue">LOWEST</span>' : ''}</td>
+                <td class="mono">${m.sharpe_ratio !== null ? m.sharpe_ratio.toFixed(3) : 'N/A'} ${m.sharpe_ratio === bestSharpe && bestSharpe > -900 ? '<span class="badge badge-cyan">BEST</span>' : ''}</td>
+                <td class="mono">${m.profit_factor !== null ? m.profit_factor.toFixed(3) : 'N/A'}</td>
+                <td class="mono">${m.total_completed_trades}</td>
+            </tr>`;
+        }).join("");
+
+        // Combined equity curves + Buy & Hold
+        const colors = ["#06B6D4", "#3B82F6", "#10B981", "#F59E0B", "#A855F7"];
+        const eqTraces = rows.map((r, idx) => ({
+            type: "scatter",
+            mode: "lines",
+            x: r.equity_curve.map((p) => p.timestamp),
+            y: r.equity_curve.map((p) => p.total_equity),
+            name: r.display_name,
+            line: { color: colors[idx % colors.length], width: 2.2 },
+        }));
+
+        if (rows[0]?.equity_curve?.length) {
+            eqTraces.push({
+                type: "scatter",
+                mode: "lines",
+                x: rows[0].equity_curve.map((p) => p.timestamp),
+                y: rows[0].equity_curve.map((p) => p.buy_hold_equity),
+                name: "Buy & Hold Benchmark",
+                line: { color: "#94A3B8", width: 1.8, dash: "dot" },
+            });
+        }
+        Plotly.newPlot("cmpEquityChart", eqTraces, AlgoTrade.PLOTLY_LAYOUT_BASE, AlgoTrade.PLOTLY_CONFIG);
+
+        // Return bar chart
+        const bhRet = rows[0]?.metrics?.benchmark_return_pct ?? 0;
+        Plotly.newPlot("cmpReturnBar", [
+            {
+                type: "bar",
+                x: [...rows.map((r) => r.strategy_name), "Buy & Hold"],
+                y: [...rows.map((r) => r.metrics.total_return_pct), bhRet],
+                marker: { color: [...rows.map((r) => (r.metrics.total_return_pct >= 0 ? "#10B981" : "#EF4444")), "#64748B"] },
+            },
+        ], AlgoTrade.PLOTLY_LAYOUT_BASE, AlgoTrade.PLOTLY_CONFIG);
+
+        // Drawdown & Win Rate grouped bar
+        Plotly.newPlot("cmpRiskBar", [
+            { type: "bar", name: "Win Rate (%)", x: rows.map((r) => r.strategy_name), y: rows.map((r) => r.metrics.win_rate ?? 0), marker: { color: "#3B82F6" } },
+            { type: "bar", name: "Max Drawdown (%)", x: rows.map((r) => r.strategy_name), y: rows.map((r) => r.metrics.max_drawdown_pct), marker: { color: "#EF4444" } },
+        ], { ...AlgoTrade.PLOTLY_LAYOUT_BASE, barmode: "group" }, AlgoTrade.PLOTLY_CONFIG);
+    }
+
+    document.getElementById("runCompareBtn").addEventListener("click", runComparison);
+    runComparison();
+});
+</script>
+{% endblock %}

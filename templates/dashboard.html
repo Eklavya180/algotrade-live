@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block page_title %}AlgoTrade Live — Command Overview{% endblock %}
+
+{% block content %}
+<div class="alert-banner info" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+    <span>
+        <strong>Strict Paper Trading Environment:</strong> Groww API is used strictly for read-only market data. Zero brokerage orders or real account reads are performed.
+    </span>
+    <div class="btn-group">
+        <button id="dashTestGrowwBtn" type="button" class="btn btn-secondary btn-sm">Test Groww Connection</button>
+        <a href="{{ url_for('comparison.live_compare_page') }}" class="btn btn-primary btn-sm">Open Live Comparison</a>
+        <a href="{{ url_for('comparison.replay_page') }}" class="btn btn-amber btn-sm">Launch Market Replay</a>
+    </div>
+</div>
+
+<!-- 6 Summary KPIs -->
+<div class="grid-kpi">
+    <div class="kpi-card">
+        <div class="kpi-label"><span>Groww API Status</span></div>
+        <div id="dashGrowwState" class="kpi-value" style="font-size:15px;">{{ groww_status.state }}</div>
+        <div class="kpi-sub">{{ market_status.reason }}</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label"><span>Live Session Status</span></div>
+        <div class="kpi-value" style="font-size:16px;">{{ live_snapshot.status }}</div>
+        <div class="kpi-sub">{{ live_snapshot.summary.leading_strategy or 'No active session' }}</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label"><span>Manual Paper Equity</span><span class="badge badge-blue">PAPER</span></div>
+        <div class="kpi-value">₹{{ "{:,.2f}".format(manual_summary.portfolio.total_equity) }}</div>
+        <div class="kpi-sub">Return: {{ "{:+.2f}%".format(manual_summary.portfolio.return_pct) }}</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label"><span>TradingView Portfolio</span><span class="badge badge-cyan">ISOLATED</span></div>
+        <div class="kpi-value">₹{{ "{:,.2f}".format(tv_summary.portfolio.total_equity) }}</div>
+        <div class="kpi-sub">Realized: ₹{{ "{:+,.2f}".format(tv_summary.portfolio.realized_pnl) }}</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label"><span>Saved Sessions</span></div>
+        <div class="kpi-value">{{ recent_sessions|length }}</div>
+        <div class="kpi-sub">Live &amp; Replay runs</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label"><span>Saved Backtests</span></div>
+        <div class="kpi-value">{{ recent_backtests|length }}</div>
+        <div class="kpi-sub">Historical simulations</div>
+    </div>
+</div>
+
+<div class="grid-2">
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Recent Multi-Strategy Comparison Sessions</h2>
+            <a href="{{ url_for('comparison.sessions_page') }}" class="btn btn-secondary btn-sm">All Sessions</a>
+        </div>
+        {% if recent_sessions %}
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead><tr><th>Session</th><th>Mode</th><th>Timeframe</th><th>Status</th><th>View</th></tr></thead>
+                <tbody>
+                    {% for s in recent_sessions %}
+                    <tr>
+                        <td><strong>{{ s.symbol }}</strong></td>
+                        <td><span class="badge {% if s.execution_mode == 'LIVE' %}badge-green{% else %}badge-amber{% endif %}">{{ s.execution_mode }}</span></td>
+                        <td class="mono">{{ s.timeframe }}</td>
+                        <td>{{ s.status }}</td>
+                        <td><a href="{{ url_for('comparison.sessions_page', session_id=s.id) }}" class="btn btn-secondary btn-sm">Open</a></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="empty-state">No comparison sessions recorded yet. Start one from Live Strategy Comparison or Market Replay.</div>
+        {% endif %}
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Latest TradingView Webhook Alerts</h2>
+            <a href="{{ url_for('webhooks.integration_page') }}" class="btn btn-secondary btn-sm">Webhook Lab</a>
+        </div>
+        {% if recent_alerts %}
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead><tr><th>Symbol</th><th>Action</th><th>Price</th><th>Source</th><th>Status</th></tr></thead>
+                <tbody>
+                    {% for a in recent_alerts %}
+                    <tr>
+                        <td class="mono">{{ a.symbol }}</td>
+                        <td><span class="badge {% if a.action == 'BUY' %}badge-green{% else %}badge-red{% endif %}">{{ a.action }}</span></td>
+                        <td class="mono">₹{{ "{:,.2f}".format(a.price) }}</td>
+                        <td>{{ a.exec_price_source }}</td>
+                        <td><span class="badge {% if a.status == 'PROCESSED' %}badge-green{% else %}badge-red{% endif %}">{{ a.status }}</span></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="empty-state">No TradingView webhook alerts logged yet.</div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    const btn = document.getElementById("dashTestGrowwBtn");
+    if (btn) {
+        btn.addEventListener("click", async () => {
+            btn.disabled = true;
+            try {
+                const res = await AlgoTrade.apiFetch("/api/groww/test-connection", { method: "POST" });
+                document.getElementById("dashGrowwState").textContent = res.state;
+                AlgoTrade.showToast(res.message, res.ok ? "success" : "warning");
+            } catch (err) {
+                AlgoTrade.showToast(err.message, "error");
+            } finally {
+                btn.disabled = false;
+            }
+        });
+    }
+});
+</script>
+{% endblock %}

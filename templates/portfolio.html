@@ -1,0 +1,191 @@
+{% extends "base.html" %}
+{% block title %}Virtual Portfolios{% endblock %}
+{% block page_title %}Virtual Paper Portfolios{% endblock %}
+
+{% block content %}
+{% set p = summary.portfolio %}
+{% set tvp = tv_summary.portfolio %}
+
+<div class="grid-kpi">
+    <div class="kpi-card">
+        <div class="kpi-label"><span>Manual Paper Equity</span><span class="badge badge-blue">PAPER</span></div>
+        <div class="kpi-value">₹{{ "{:,.2f}".format(p.total_equity) }}</div>
+        <div class="kpi-sub">Cash: ₹{{ "{:,.2f}".format(p.available_cash) }}</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label"><span>Manual Realized PnL</span></div>
+        <div class="kpi-value {% if p.realized_pnl >= 0 %}text-green{% else %}text-red{% endif %}">₹{{ "{:+,.2f}".format(p.realized_pnl) }}</div>
+        <div class="kpi-sub">Initial: ₹{{ "{:,.2f}".format(p.initial_capital) }}</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label"><span>TradingView Portfolio</span><span class="badge badge-cyan">ISOLATED</span></div>
+        <div class="kpi-value">₹{{ "{:,.2f}".format(tvp.total_equity) }}</div>
+        <div class="kpi-sub">Cash: ₹{{ "{:,.2f}".format(tvp.available_cash) }}</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label"><span>TradingView Realized PnL</span></div>
+        <div class="kpi-value {% if tvp.realized_pnl >= 0 %}text-green{% else %}text-red{% endif %}">₹{{ "{:+,.2f}".format(tvp.realized_pnl) }}</div>
+        <div class="kpi-sub">Isolated from strategy bots</div>
+    </div>
+</div>
+
+{% if session_portfolios %}
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">Latest Multi-Strategy Session Wallets ({{ session_info.name }})</h2>
+        <a href="{{ url_for('comparison.sessions_page', session_id=session_info.id) }}" class="btn btn-secondary btn-sm">Inspect Session</a>
+    </div>
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead><tr><th>Strategy Wallet</th><th>Initial Cap</th><th>Available Cash</th><th>Invested</th><th>Total Equity</th><th>Realized PnL</th><th>Return %</th></tr></thead>
+            <tbody>
+                {% for sp in session_portfolios %}
+                <tr>
+                    <td><strong style="color:{{ sp.portfolio.color_hex }};">{{ sp.portfolio.display_name }}</strong></td>
+                    <td class="mono">₹{{ "{:,.2f}".format(sp.portfolio.initial_capital) }}</td>
+                    <td class="mono">₹{{ "{:,.2f}".format(sp.portfolio.available_cash) }}</td>
+                    <td class="mono">₹{{ "{:,.2f}".format(sp.portfolio.invested_capital) }}</td>
+                    <td class="mono"><strong>₹{{ "{:,.2f}".format(sp.portfolio.total_equity) }}</strong></td>
+                    <td class="mono {% if sp.portfolio.realized_pnl >= 0 %}text-green{% else %}text-red{% endif %}">₹{{ "{:+,.2f}".format(sp.portfolio.realized_pnl) }}</td>
+                    <td class="mono {% if sp.portfolio.return_pct >= 0 %}text-green{% else %}text-red{% endif %}">{{ "{:+.2f}%".format(sp.portfolio.return_pct) }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
+
+<div class="grid-sidebar-layout">
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Manual Paper Order Ticket</h2>
+            <button id="resetPortfolioBtn" type="button" class="btn btn-danger btn-sm">Reset</button>
+        </div>
+        <div class="form-group">
+            <label class="form-label" for="ptSymbolSelect">Instrument</label>
+            <select id="ptSymbolSelect" class="form-select">
+                {% for cat, items in catalog.items() %}
+                <optgroup label="{{ cat }}">
+                    {% for it in items %}
+                    <option value="{{ it.symbol }}">{{ it.symbol }} — {{ it.name }}</option>
+                    {% endfor %}
+                </optgroup>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="form-group">
+            <label class="form-label" for="ptCustomSymbol">Or Custom Symbol</label>
+            <input id="ptCustomSymbol" type="text" class="form-control" placeholder="e.g. RELIANCE, TCS.NS">
+        </div>
+        <div class="form-grid">
+            <div class="form-group">
+                <label class="form-label" for="ptQty">Quantity</label>
+                <input id="ptQty" type="number" step="any" class="form-control mono" value="10">
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="ptPrice">Simulated Price (₹)</label>
+                <input id="ptPrice" type="number" step="0.01" class="form-control mono" value="1000">
+            </div>
+        </div>
+        <div class="form-group">
+            <label class="form-label" for="ptStrategy">Strategy Tag</label>
+            <input id="ptStrategy" type="text" class="form-control" value="Manual Paper Trade">
+        </div>
+        <div class="btn-group">
+            <button id="buyBtn" type="button" class="btn btn-success" style="flex:1;">BUY</button>
+            <button id="sellBtn" type="button" class="btn btn-danger" style="flex:1;">SELL</button>
+        </div>
+    </div>
+
+    <div>
+        <div class="card">
+            <div class="card-header"><h2 class="card-title">Manual Paper Holdings</h2></div>
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead><tr><th>Symbol</th><th>Qty</th><th>Avg Entry</th><th>Total Cost</th><th>Action</th></tr></thead>
+                    <tbody>
+                        {% for h in summary.holdings %}
+                        <tr>
+                            <td class="mono"><strong>{{ h.symbol }}</strong></td>
+                            <td class="mono">{{ h.quantity }}</td>
+                            <td class="mono">₹{{ "{:,.2f}".format(h.avg_entry_price) }}</td>
+                            <td class="mono">₹{{ "{:,.2f}".format(h.total_cost) }}</td>
+                            <td><button type="button" class="btn btn-secondary btn-sm fill-sell-btn" data-symbol="{{ h.symbol }}" data-qty="{{ h.quantity }}" data-price="{{ h.avg_entry_price }}">Prepare Sell</button></td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="5" class="empty-state">No open manual paper holdings.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header"><h2 class="card-title">Recent Manual Simulated Orders</h2></div>
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead><tr><th>Time (UTC)</th><th>Symbol</th><th>Side</th><th>Qty</th><th>Price</th><th>Fee</th><th>Total</th></tr></thead>
+                    <tbody>
+                        {% for o in orders %}
+                        <tr>
+                            <td class="mono">{{ o.created_at[:19].replace('T', ' ') }}</td>
+                            <td class="mono">{{ o.symbol }}</td>
+                            <td><span class="badge {% if o.side == 'BUY' %}badge-green{% else %}badge-red{% endif %}">{{ o.side }}</span></td>
+                            <td class="mono">{{ o.quantity }}</td>
+                            <td class="mono">₹{{ "{:,.2f}".format(o.executed_price) }}</td>
+                            <td class="mono">₹{{ "{:,.2f}".format(o.fee) }}</td>
+                            <td class="mono">₹{{ "{:,.2f}".format(o.total_amount) }}</td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="7" class="empty-state">No manual paper orders yet.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    function selectedSymbol() {
+        return document.getElementById("ptCustomSymbol").value.trim().toUpperCase() || document.getElementById("ptSymbolSelect").value;
+    }
+    async function submitOrder(side) {
+        try {
+            const res = await AlgoTrade.apiFetch(side === "BUY" ? "/api/trade/buy" : "/api/trade/sell", {
+                method: "POST",
+                body: {
+                    symbol: selectedSymbol(),
+                    quantity: Number(document.getElementById("ptQty").value),
+                    price: Number(document.getElementById("ptPrice").value),
+                    strategy_name: document.getElementById("ptStrategy").value.trim() || "Manual Paper Trade",
+                },
+            });
+            AlgoTrade.showToast(res.message, "success");
+            setTimeout(() => window.location.reload(), 450);
+        } catch (err) {
+            AlgoTrade.showToast(err.message, "error");
+        }
+    }
+    document.getElementById("buyBtn").addEventListener("click", () => submitOrder("BUY"));
+    document.getElementById("sellBtn").addEventListener("click", () => submitOrder("SELL"));
+    document.querySelectorAll(".fill-sell-btn").forEach((b) => {
+        b.addEventListener("click", () => {
+            document.getElementById("ptCustomSymbol").value = b.dataset.symbol;
+            document.getElementById("ptQty").value = b.dataset.qty;
+            document.getElementById("ptPrice").value = Number(b.dataset.price).toFixed(2);
+        });
+    });
+    document.getElementById("resetPortfolioBtn").addEventListener("click", () => {
+        AlgoTrade.showConfirm("Reset Manual Portfolio?", "Clears manual paper holdings and trade history.", async () => {
+            await AlgoTrade.apiFetch("/api/portfolio/reset", { method: "POST", body: { key: "MANUAL_PAPER" } });
+            window.location.reload();
+        });
+    });
+});
+</script>
+{% endblock %}
